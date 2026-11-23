@@ -83,6 +83,6 @@ export async function detail(cfg,actor,key){id(key);return transaction(cfg,actor
 export async function catalog(cfg,actor){return transaction(cfg,actor,null,false,async(db,user)=>{
  const where=`${eligible} AND ${scope(actor,user)}`;
  return {podeOperar:user.admin||user.finance,podeEmitirRecibo:canIssueReceipt(user),
-  depositos:await db.query(`SELECT DISTINCT d.DepositoId,d.Nome FROM Operacao.Contratacao c JOIN Cadastro.Deposito d ON d.DepositoId=c.DepositoId WHERE ${where} ORDER BY d.Nome,d.DepositoId`),
+  depositos:await db.query(`SELECT DISTINCT d.DepositoId,d.Nome,d.CentroCusto FROM Operacao.Contratacao c JOIN Cadastro.Deposito d ON d.DepositoId=c.DepositoId WHERE ${where} ORDER BY d.Nome,d.DepositoId`),
   prestadores:await db.query(`SELECT DISTINCT p.PrestadorId,p.Nome FROM Operacao.Contratacao c JOIN Cadastro.Prestador p ON p.PrestadorId=c.PrestadorId WHERE ${where} ORDER BY p.Nome,p.PrestadorId`)};
 });}

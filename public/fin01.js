@@ -9,6 +9,7 @@
  let rows=[],next=null,applied='',generation=0,detailGeneration=0,controller=new AbortController();
  const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;};
  const statusBadge=state=>el('span',labels[state]||'Situação indisponível','fin01-badge fin01-badge--'+({AGUARDANDO_PAGAMENTO:'pendente',RECIBO_GERADO:'recibo',PAGO:'pago'}[state]||'neutra'));
+ const depotLabel=(name,costCenter)=>name+(costCenter?' · '+costCenter:'');
  root.innerHTML=`<form id="fin01Filters" class="fin01-grid">
  <label>Contratação<input name="numero" aria-label="Número da contratação" inputmode="numeric" pattern="[1-9][0-9]*" placeholder="Número exato"></label>
  <label>Prestador<select name="prestadorId" aria-label="Prestador"><option value="">Todos autorizados</option></select></label>
@@ -64,7 +65,7 @@
   if(!rows.length){const tr=el('tr'),td=el('td','Nenhuma contratação encontrada para os filtros informados.');td.colSpan=8;tr.append(td);target.append(tr);}
   for(const row of rows){const tr=el('tr');tr.dataset.contract=row.ContratacaoId;
    tr.append(el('td','#'+row.Numero,'fin01-number'));
-   const provider=el('td');provider.append(el('strong',row.Prestador),el('small',row.Deposito));tr.append(provider);
+   const provider=el('td');provider.append(el('strong',row.Prestador),el('small',depotLabel(row.Deposito,row.CentroCusto)));tr.append(provider);
    const service=el('td');service.append(el('span',serviceDate(row.DataServico)),el('small',row.Tipo));tr.append(service);
    const release=el('td',timestamp(row.LiberadoEmUtc),'fin01-release');tr.append(release,el('td',amount(row.ValorLiberado),'fin01-money'));
    const status=el('td'),badge=statusBadge(row.Situacao);status.append(badge);tr.append(status);
@@ -211,7 +212,7 @@
   }catch(error){if(stamp!==generation||error.name==='AbortError')return;rows=[];next=null;render();message(error.message);
   }finally{if(stamp===generation){listBusy=false;exportControls();$('fin01More').disabled=false;}}
  }
- function options(name,values,key){const select=form.elements[name],selected=select.value;select.replaceChildren(new Option('Todos autorizados',''),...values.map(row=>new Option(row.Nome,row[key])));if([...select.options].some(o=>o.value===selected))select.value=selected;}
+ function options(name,values,key){const select=form.elements[name],selected=select.value;select.replaceChildren(new Option('Todos autorizados',''),...values.map(row=>new Option(name==='depositoId'?depotLabel(row.Nome,row.CentroCusto):row.Nome,row[key])));if([...select.options].some(o=>o.value===selected))select.value=selected;}
  form.addEventListener('submit',event=>{event.preventDefault();cancelFilterTimer();if(validFilters(true))load();});$('fin01More').addEventListener('click',()=>load(true));
  $('fin01Clear').addEventListener('click',()=>{cancelFilterTimer();form.reset();batchReset();batchControls();load();});
  window.addEventListener('jetta:fin01',async()=>{const signal=controller.signal;
