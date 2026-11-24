@@ -3,6 +3,7 @@
  const batchErrors={PREVIA_ALTERADA:'Dados alterados; confira uma nova prévia.',PREVIA_EXPIRADA:'A prévia expirou. Gere uma nova prévia do período.',PREVIA_INVALIDA:'A prévia está indisponível. Gere uma nova prévia do período.',PREVIA_DE_OUTRO_USUARIO:'Gere uma nova prévia com o usuário conectado.',PERIODO_MUITO_EXTENSO:'O período é muito extenso. Divida em períodos menores.',RECIBO_INDISPONIVEL:'Não foi possível emitir este recibo. Tente novamente.',PERMISSAO_NEGADA:'Seu perfil não permite esta operação.',MFA_RECENTE_OBRIGATORIO:'Valide a autenticação para continuar.',DATA_INVALIDA:'Informe as datas de início e fim válidas.',PERIODO_INVALIDO:'O fim do período deve ser igual ou posterior ao início.'};
  const labels={AGUARDANDO_PAGAMENTO:'Aguardando pagamento',RECIBO_GERADO:'Recibo gerado',PAGO:'Pago'};
  let filterTimer=null,detailSource=root;
+ const selected=new Set();
  let canOperate=false,catalogOperate=false;
  let batchVersion=0,batchBusy=false,batchPreview=null,batchResults=[];
  let exportBusy=false,exportVersion=0,listBusy=false,exportReady=false;
@@ -18,10 +19,10 @@
  <label>Situação<select name="situacao" aria-label="Situação"><option value="">Todas</option><option value="AGUARDANDO_PAGAMENTO" selected>Aguardando pagamento</option><option value="RECIBO_GERADO">Recibo gerado</option><option value="PAGO">Pago</option></select></label>
  <div class="fin01-actions fin01-filter-actions"><button type="submit">Aplicar filtros</button><button type="button" id="fin01Clear" class="secondary">Limpar filtros</button></div></form>
  <p id="fin01Message" role="status" aria-live="polite"></p>
- <div class="fin01-toolbar"><div class="fin01-list-caption"><span id="fin01Count">Contratações</span><span class="fin01-order"> · Liberação mais antiga</span></div><div class="fin01-actions fin01-main-actions">
- <details class="fin01-export"><summary aria-label="Exportar financeiro">Exportar</summary><div class="fin01-export-menu"><button type="button" data-fin01-export="xlsx">Exportar em Excel</button><button type="button" data-fin01-export="pdf">Exportar em PDF</button></div></details><button type="button" id="fin02BatchStart" hidden>Gerar recibos do período</button></div></div>
+ <div class="fin01-toolbar"><div class="fin01-list-caption"><span id="fin01Count">Contratações</span><span class="fin01-order"> · Número da contratação crescente</span></div><div class="fin01-actions fin01-main-actions">
+ <details class="fin01-export"><summary aria-label="Exportar financeiro">Exportar</summary><div class="fin01-export-menu"><button type="button" data-fin01-export="xlsx">Exportar em Excel</button><button type="button" data-fin01-export="pdf">Exportar em PDF</button></div></details><button type="button" id="fin02SelectedStart" hidden disabled>Gerar recibos selecionados (0)</button><button type="button" id="fin02BatchStart" hidden>Gerar recibos do período</button></div></div>
  <section id="fin02Batch" aria-label="Lote de recibos" aria-live="polite"></section>
- <div class="fin01-scroll fin01-queue" tabindex="0" role="region" aria-label="Contratações liberadas"><table><thead><tr><th>Contratação</th><th>Prestador / depósito</th><th>Serviço / atividade</th><th>Liberação</th><th class="fin01-money">Valor liberado</th><th>Situação</th><th>Recibo</th><th><span class="fin01-sr">Detalhes</span></th></tr></thead><tbody id="fin01Rows"></tbody></table></div>
+ <div class="fin01-scroll fin01-queue" tabindex="0" role="region" aria-label="Contratações liberadas"><table><thead><tr><th id="fin01SelectHeader" class="fin01-select-cell" hidden></th><th>Contratação</th><th>Prestador / depósito</th><th>Serviço / atividade</th><th>Liberação</th><th class="fin01-money">Valor liberado</th><th>Situação</th><th>Recibo</th><th><span class="fin01-sr">Detalhes</span></th></tr></thead><tbody id="fin01Rows"></tbody></table></div>
  <footer class="fin01-totals" id="fin01Totals"></footer><button type="button" id="fin01More" hidden>Carregar mais</button>
  <dialog id="fin01DetailDialog" aria-label="Detalhe financeiro"><section id="fin01Detail" aria-label="Detalhe financeiro" aria-live="polite"></section></dialog>`;
  const $=id=>document.getElementById(id),form=$('fin01Filters'),message=text=>$('fin01Message').textContent=text;
@@ -50,7 +51,7 @@
  root.querySelectorAll('[data-fin01-export]').forEach(button=>button.addEventListener('click',()=>exportFinance(button.dataset.fin01Export)));
  function cancelFilterTimer(){clearTimeout(filterTimer);filterTimer=null;}
  function closeDetail(){detailGeneration++;$('fin01DetailDialog').close();$('fin01Detail').replaceChildren();}
- new MutationObserver(()=>{if(root.hidden){cancelFilterTimer();generation++;listBusy=false;exportReady=false;resetExport();if(detailSource===root)closeDetail();}}).observe(root,{attributes:true,attributeFilter:['hidden']});
+ new MutationObserver(()=>{if(root.hidden){clearSelection();cancelFilterTimer();generation++;listBusy=false;exportReady=false;resetExport();if(detailSource===root)closeDetail();}}).observe(root,{attributes:true,attributeFilter:['hidden']});
  const statement=document.getElementById('fin05Page');if(statement)new MutationObserver(()=>{if(statement.hidden&&detailSource===statement)closeDetail();}).observe(statement,{attributes:true,attributeFilter:['hidden']});
  document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelFilterTimer();resetExport();}});
  $('fin01DetailDialog').addEventListener('close',()=>{if(!$('fin01DetailDialog').open){detailGeneration++;$('fin01Detail').replaceChildren();}});
@@ -61,9 +62,13 @@
  const cents=value=>BigInt(String(value??'0.00').replace('.',''));
  function sumAmount(records){const sum=records.reduce((sum,r)=>sum+cents(r.ValorLiberado),0n);return amount(String(sum/100n)+'.'+String(sum%100n).padStart(2,'0'));}
  async function api(path,method='GET',body={}){const response=await fetch('/api/financeiro'+path,{signal:controller.signal,credentials:'same-origin',cache:'no-store',method,...(method==='POST'?{headers:{'Content-Type':'application/json','x-jetta-request':'web'},body:JSON.stringify(body)}:{})});const data=await response.json();if(!response.ok){const error=Error(batchErrors[data.erro]||data.erro||'Não foi possível consultar o financeiro.');error.codigo=data.codigo||data.erro;throw error;}return data;}
- function render(){const target=$('fin01Rows');target.replaceChildren();
-  if(!rows.length){const tr=el('tr'),td=el('td','Nenhuma contratação encontrada para os filtros informados.');td.colSpan=8;tr.append(td);target.append(tr);}
+ function render(){
+  const header=$('fin01SelectHeader');header.hidden=!canOperate;header.replaceChildren();
+  if(canOperate){const checkbox=el('input');checkbox.type='checkbox';checkbox.id='fin01SelectAll';checkbox.setAttribute('aria-label','Selecionar todas as contratações carregadas');checkbox.addEventListener('change',()=>{for(const row of rows){if(checkbox.checked)selected.add(String(row.ContratacaoId));else selected.delete(String(row.ContratacaoId));}selectionControls();});header.append(checkbox);}
+  const target=$('fin01Rows');target.replaceChildren();
+  if(!rows.length){const tr=el('tr'),td=el('td','Nenhuma contratação encontrada para os filtros informados.');td.colSpan=canOperate?9:8;tr.append(td);target.append(tr);}
   for(const row of rows){const tr=el('tr');tr.dataset.contract=row.ContratacaoId;
+   if(canOperate){const td=el('td',undefined,'fin01-select-cell'),checkbox=el('input');checkbox.type='checkbox';checkbox.dataset.fin01Select=String(row.ContratacaoId);checkbox.setAttribute('aria-label','Selecionar contratação '+row.Numero);checkbox.addEventListener('change',()=>{if(checkbox.checked)selected.add(String(row.ContratacaoId));else selected.delete(String(row.ContratacaoId));selectionControls();});td.append(checkbox);tr.append(td);}
    tr.append(el('td','#'+row.Numero,'fin01-number'));
    const provider=el('td');provider.append(el('strong',row.Prestador),el('small',depotLabel(row.Deposito,row.CentroCusto)));tr.append(provider);
    const service=el('td');service.append(el('span',serviceDate(row.DataServico)),el('small',row.Tipo));tr.append(service);
@@ -76,10 +81,41 @@
    else receiptCell.textContent='Ainda não emitido';
    tr.append(receiptCell,td);target.append(tr);
   }$('fin01More').hidden=!next;$('fin01Count').textContent=rows.length+' contratações'+(next?' carregadas':'');
+  selectionControls();
   const totals=$('fin01Totals');totals.replaceChildren();for(const [label,value]of [['Valor exibido',sumAmount(rows)],['Pendente exibido',sumAmount(rows.filter(r=>r.Situacao!=='PAGO'))]]){const span=el('span',label+' ');span.append(el('b',value));totals.append(span);}
  }
+ function clearSelection(){selected.clear();selectionControls();}
+ function selectionControls(){
+  const ready=canOperate&&catalogOperate&&!batchBusy&&!listBusy&&exportReady&&currentFilters()===applied;
+  const button=$('fin02SelectedStart');button.hidden=!canOperate||!catalogOperate;button.disabled=!ready||!selected.size;button.textContent='Gerar recibos selecionados ('+selected.size+')';
+  root.querySelectorAll('[data-fin01-select]').forEach(box=>{box.checked=selected.has(box.dataset.fin01Select);box.disabled=!ready;box.closest('tr').classList.toggle('fin01-selected',box.checked);});
+  root.querySelectorAll('.fin01-queue button[aria-label^="Gerar recibo"]').forEach(button=>button.disabled=batchBusy||listBusy);
+  const all=$('fin01SelectAll');if(all){all.checked=rows.length>0&&selected.size===rows.length;all.indeterminate=selected.size>0&&selected.size<rows.length;all.disabled=!ready||!rows.length;}
+ }
+ async function generateSelected(){
+  if($('fin02SelectedStart').disabled||batchBusy)return;
+  const chosen=rows.filter(row=>selected.has(String(row.ContratacaoId))),revision=generation,signal=controller.signal;
+  batchReset();const stamp=batchVersion;batchBusy=true;batchControls();
+  const valid=()=>revision===generation&&stamp===batchVersion&&!signal.aborted&&!root.hidden;
+  const results=[];
+  try{
+   for(const row of chosen){
+    if(!valid())return;
+    $('fin02Batch').replaceChildren(el('p','Gerando recibos selecionados: '+(results.length+1)+' de '+chosen.length+'…'));
+    const result={contratacaoId:String(row.ContratacaoId),numero:row.Numero};
+    if(row.ReciboId)results.push({...result,estado:'JA_EMITIDO'});
+    else try{const data=await api('/contratacoes/'+encodeURIComponent(row.ContratacaoId)+'/recibo','POST');results.push({...result,estado:data.jaExistia?'JA_EMITIDO':'GERADO'});}
+    catch(error){if(!valid()||error.name==='AbortError')return;results.push({...result,estado:'FALHA',erro:error.codigo||error.message});if(['PERMISSAO_NEGADA','MFA_RECENTE_OBRIGATORIO'].includes(error.codigo))break;}
+   }
+   if(!valid())return;
+   batchResults=results;batchBusy=false;
+   showBatchResults(results.filter(r=>r.estado==='GERADO').length+' gerados; '+results.filter(r=>r.estado==='JA_EMITIDO').length+' já emitidos; '+results.filter(r=>r.estado==='FALHA').length+' falhas.');
+   await load();
+  }finally{if(signal===controller.signal){if(batchBusy&&stamp===batchVersion&&revision!==generation)batchReset();batchBusy=false;batchControls();}}
+ }
+ $('fin02SelectedStart').addEventListener('click',generateSelected);
  function batchReset(){batchVersion++;batchPreview=null;batchResults=[];$('fin02Batch').replaceChildren();}
- function batchControls(){ $('fin02BatchStart').hidden=!catalogOperate;$('fin02BatchStart').disabled=batchBusy; }
+ function batchControls(){ $('fin02BatchStart').hidden=!catalogOperate;$('fin02BatchStart').disabled=batchBusy;selectionControls(); }
  function batchTable(records,result=false){
   const scroll=el('div',undefined,'fin01-scroll'),table=el('table'),head=el('thead'),hr=el('tr'),body=el('tbody');
   for(const label of result?['Contratação','Resultado','Detalhe']:['Contratação','Prestador','Depósito','Data do serviço','Valor liberado'])hr.append(el('th',label));head.append(hr);table.append(head,body);
@@ -123,14 +159,14 @@
  }
  function filtersChanged(event){
   cancelFilterTimer();if(event.type==='change'&&currentFilters()===applied)return;
-  batchReset();batchControls();generation++;closeDetail();exportReady=false;listBusy=false;resetExport();$('fin01More').hidden=true;
+  clearSelection();batchReset();batchControls();generation++;closeDetail();exportReady=false;listBusy=false;resetExport();$('fin01More').hidden=true;
   if(!validFilters())return;message('Atualizando filtros…');
   const delay=event.type==='change'?0:350;
   filterTimer=setTimeout(()=>{filterTimer=null;if(!root.hidden&&!document.hidden)load();},delay);
  }
  for(const event of ['input','change'])form.addEventListener(event,filtersChanged);
  async function generateReceipt(key,button,feedback){
-  if(button.disabled)return;const stamp=detailGeneration,listStamp=generation,source=button.closest('#fin01DetailDialog')?detailSource:root;
+  if(button.disabled||batchBusy||listBusy)return;const stamp=detailGeneration,listStamp=generation,source=button.closest('#fin01DetailDialog')?detailSource:root;
   button.disabled=true;feedback.textContent='Gerando recibo…';
    try{await api('/contratacoes/'+encodeURIComponent(key)+'/recibo','POST');if(stamp!==detailGeneration||listStamp!==generation){if(button.isConnected&&listStamp===generation)feedback.textContent='Recibo gerado. Atualize a consulta para visualizá-lo.';return;}await load();await detail(key,source);}
   catch(error){if(stamp===detailGeneration&&listStamp===generation&&error.name!=='AbortError'){feedback.textContent=error.message;button.disabled=false;}}
@@ -204,13 +240,14 @@
   }catch(error){if(stamp===detailGeneration&&error.name!=='AbortError')box.replaceChildren(el('p','Não foi possível consultar pagamento e evidências: '+error.message));}
  }
  async function load(more=false){cancelFilterTimer();resetExport();listBusy=true;exportReady=false;exportControls();const stamp=++generation;closeDetail();
-  if(!more){applied=new URLSearchParams([...new FormData(form)].filter(([,value])=>value)).toString();rows=[];next=null;render();}
+  if(!more){clearSelection();applied=new URLSearchParams([...new FormData(form)].filter(([,value])=>value)).toString();rows=[];next=null;render();}
+  selectionControls();
   const query=new URLSearchParams(applied);if(more&&next)query.set('cursor',next);
   $('fin01More').disabled=true;message('Consultando…');
   try{const data=await api('/contratacoes?'+query);if(stamp!==generation)return;
    exportReady=true;canOperate=(data.podeEmitirRecibo??data.podeOperar)===true;rows=more?[...new Map([...rows,...data.registros].map(r=>[String(r.ContratacaoId),r])).values()]:data.registros;next=data.proximaPagina;render();message('Consulta atualizada.');
-  }catch(error){if(stamp!==generation||error.name==='AbortError')return;rows=[];next=null;render();message(error.message);
-  }finally{if(stamp===generation){listBusy=false;exportControls();$('fin01More').disabled=false;}}
+  }catch(error){if(stamp!==generation||error.name==='AbortError')return;clearSelection();rows=[];next=null;render();message(error.message);
+  }finally{if(stamp===generation){listBusy=false;exportControls();selectionControls();$('fin01More').disabled=false;}}
  }
  function options(name,values,key){const select=form.elements[name],selected=select.value;select.replaceChildren(new Option('Todos autorizados',''),...values.map(row=>new Option(name==='depositoId'?depotLabel(row.Nome,row.CentroCusto):row.Nome,row[key])));if([...select.options].some(o=>o.value===selected))select.value=selected;}
  form.addEventListener('submit',event=>{event.preventDefault();cancelFilterTimer();if(validFilters(true))load();});$('fin01More').addEventListener('click',()=>load(true));
@@ -219,5 +256,5 @@
    try{const data=await api('/catalogo');if(signal.aborted)return;catalogOperate=(data.podeEmitirRecibo??data.podeOperar)===true;batchControls();options('depositoId',data.depositos,'DepositoId');options('prestadorId',data.prestadores,'PrestadorId');await load();}catch(error){if(!signal.aborted)message(error.message);}
  });
  window.addEventListener('jetta:fin01-open',event=>{const key=String(event.detail??'');if(!/^[1-9]\d*$/.test(key)||!window.jettaAccount?.fin01)return;const source=statement&&!statement.hidden?statement:!root.hidden?root:null;if(source)detail(key,source);});
- window.addEventListener('jetta:auth',()=>{cancelFilterTimer();closeDetail();exportReady=false;listBusy=false;resetExport();canOperate=false;catalogOperate=false;batchReset();batchBusy=false;batchControls();generation++;controller.abort();controller=new AbortController();rows=[];next=null;applied='';form.reset();options('depositoId',[],'DepositoId');options('prestadorId',[],'PrestadorId');render();message('');});
+ window.addEventListener('jetta:auth',()=>{cancelFilterTimer();closeDetail();exportReady=false;listBusy=false;resetExport();canOperate=false;catalogOperate=false;clearSelection();batchReset();batchBusy=false;batchControls();generation++;controller.abort();controller=new AbortController();rows=[];next=null;applied='';form.reset();options('depositoId',[],'DepositoId');options('prestadorId',[],'PrestadorId');render();message('');});
 })();

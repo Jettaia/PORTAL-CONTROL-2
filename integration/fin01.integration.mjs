@@ -5,6 +5,7 @@ import {connectPilot,installSchema} from '../pilot-local/database.mjs';
 import {seedCatalog} from '../pilot-local/seed-catalog.mjs';
 import {completeSetup} from '../pilot-local/app.mjs';
 import {createApp} from '../src/server.js';
+import {exportData} from '../src/fin01.js';
 import {hashToken} from '../src/security.js';
 
 test('FIN01: fila HTTP autenticada, escopo, liberação, filtros e paginação SQL real',{skip:process.env.FIN01_SQL_TESTS!=='YES',timeout:240000},async()=>{
@@ -58,8 +59,12 @@ test('FIN01: fila HTTP autenticada, escopo, liberação, filtros e paginação S
   // More than one page, tied timestamps with sub-millisecond precision; old paid
   // markers cannot masquerade as new payments before FIN02/03/04.
   await db.query(`DECLARE @i int=0;WHILE @i<205 BEGIN INSERT Operacao.Contratacao(Numero,DepositoId,PrestadorId,TipoServicoId,GestorResponsavelId,DataServico,InicioPrevisto,FimPrevisto,Valor,CriadoPor,Status,ValorLiberado,LiberadoEmUtc,ConferidoPor,EntradaReal,SaidaReal,EntradaOrigem,SaidaOrigem) VALUES((SELECT COALESCE(MAX(Numero),0)+1 FROM Operacao.Contratacao),2,1,1,1,DATEADD(day,@i,'2027-01-01'),DATEADD(day,@i,'2027-01-01T08:00:00'),DATEADD(day,@i,'2027-01-01T12:00:00'),120,1,'LIBERADA',120,'2026-10-01T10:00:00.1234567',1,DATEADD(day,@i,'2027-01-01T08:00:00'),DATEADD(day,@i,'2027-01-01T12:00:00'),'MANUAL','MANUAL');SET @i+=1;END`);
+  await db.query(`UPDATE Operacao.Contratacao SET Status='LIBERADA',ValorLiberado=190,LiberadoEmUtc='2026-12-01T00:00:00',ConferidoPor=1 WHERE ContratacaoId=${a.ContratacaoId}`);
   const all=[];let cursor;do{const page=await queue(actors.financeiro.cookie,cursor?'?cursor='+encodeURIComponent(cursor):'');all.push(...page.registros);cursor=page.proximaPagina;}while(cursor);
-  assert.equal(all.length,206);assert.equal(new Set(all.map(x=>String(x.ContratacaoId))).size,206);assert.equal(String(all.at(-1).ContratacaoId),String(b.ContratacaoId));
+  assert.equal(all.length,207);assert.equal(new Set(all.map(x=>String(x.ContratacaoId))).size,207);
+  const expected=[...all].sort((a,b)=>Number(a.Numero)-Number(b.Numero)||Number(a.ContratacaoId)-Number(b.ContratacaoId));
+  assert.deepEqual(all.map(r=>String(r.ContratacaoId)),expected.map(r=>String(r.ContratacaoId)),'fila deve seguir número crescente, com desempate por ID');
+  assert.deepEqual((await exportData(cfg,actors.financeiro.id)).registros.map(r=>String(r.ContratacaoId)),expected.map(r=>String(r.ContratacaoId)));
   await db.query(`UPDATE Seguranca.UsuarioDeposito SET RevogadoEmUtc=SYSUTCDATETIME() WHERE UsuarioId=${actors.gestorA.id}`);assert.equal((await queue(actors.gestorA.cookie)).registros.length,0);
   await db.query(`UPDATE Seguranca.Usuario SET Ativo=0 WHERE UsuarioId=${actors.financeiro.id}`);await call('/api/financeiro/contratacoes',actors.financeiro.cookie,undefined,401);
  }finally{

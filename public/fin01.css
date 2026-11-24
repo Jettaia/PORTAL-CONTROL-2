@@ -105,3 +105,8 @@
 #fin01DetailDialog .fin01-detail-heading{flex:0 0 auto}
 #fin01DetailDialog .fin01-detail-body{flex:1 1 auto;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;scrollbar-width:thin;scrollbar-color:#91aac3 transparent}
 @media(max-width:760px){#fin01DetailDialog{padding:22px}}
+
+#fin01Page.fin01-model-a .fin01-queue .fin01-select-cell{width:44px;min-width:44px;padding:10px;text-align:center}
+#fin01Page.fin01-model-a .fin01-select-cell input[type=checkbox]{appearance:auto;display:inline-block;position:static;width:18px;height:18px;min-height:18px;margin:0;padding:0;accent-color:#e97808;cursor:pointer;vertical-align:middle}
+#fin01Page.fin01-model-a .fin01-queue tr.fin01-selected{background:#fff3e5}
+#fin01Page.fin01-model-a #fin02SelectedStart{order:2}

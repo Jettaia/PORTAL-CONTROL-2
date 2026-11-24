@@ -27,8 +27,8 @@ const columns=`c.ContratacaoId,c.Numero,c.DepositoId,c.PrestadorId,c.TipoServico
 function cursor(raw){
  if(typeof raw!=='string'||raw.length>200||! /^[A-Za-z0-9_-]+$/.test(raw))fail('CURSOR_INVALIDO');
  let parsed;try{parsed=JSON.parse(Buffer.from(raw,'base64url').toString('utf8'));}catch{fail('CURSOR_INVALIDO');}
- if(!Array.isArray(parsed)||parsed.length!==2||typeof parsed[0]!=='string'||!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,7})?$/.test(parsed[0]))fail('CURSOR_INVALIDO');
- day(parsed[0].slice(0,10));return [parsed[0],id(parsed[1])];
+ if(!Array.isArray(parsed)||parsed.length!==3||parsed[0]!=='numero')fail('CURSOR_INVALIDO');
+ return [id(parsed[1]),id(parsed[2])];
 }
 function filters(q){
  const allowed=['situacao','depositoId','prestadorId','inicio','fim','numero','cursor'];
@@ -38,16 +38,16 @@ function filters(q){
  if(q.situacao){if(!['AGUARDANDO_PAGAMENTO','RECIBO_GERADO','PAGO'].includes(q.situacao))fail('SITUACAO_INVALIDA');where.push(`${state}='${q.situacao}'`);}
  if(q.inicio)where.push(`c.DataServico>='${day(q.inicio)}'`);if(q.fim)where.push(`c.DataServico<='${day(q.fim)}'`);
  if(q.inicio&&q.fim&&q.inicio>q.fim)fail('PERIODO_INVALIDO');
- if(q.cursor){const [time,key]=cursor(q.cursor);where.push(`(c.LiberadoEmUtc>'${time}' OR (c.LiberadoEmUtc='${time}' AND c.ContratacaoId>${key}))`);}
+ if(q.cursor){const [numero,key]=cursor(q.cursor);where.push(`(c.Numero>${numero} OR (c.Numero=${numero} AND c.ContratacaoId>${key}))`);}
  return where;
 }
-// GET /api/financeiro/contratacoes: 100 rows, release datetime2 ASC + ID ASC.
+// GET /api/financeiro/contratacoes: 100 rows, contract number ASC + ID ASC.
 // Keep the same filters when sending opaque proximaPagina as cursor.
 export async function list(cfg,actor,q={}){
  const predicates=filters(q);return transaction(cfg,actor,null,false,async(db,user)=>{
-  const rows=await db.query(`SELECT TOP(101) ${columns} FROM Operacao.Contratacao c${joins} WHERE ${[eligible,scope(actor,user),...predicates].join(' AND ')} ORDER BY c.LiberadoEmUtc,c.ContratacaoId`);
+  const rows=await db.query(`SELECT TOP(101) ${columns} FROM Operacao.Contratacao c${joins} WHERE ${[eligible,scope(actor,user),...predicates].join(' AND ')} ORDER BY c.Numero,c.ContratacaoId`);
   const registros=rows.slice(0,100),last=registros.at(-1);
-  return {registros,proximaPagina:rows.length>100?Buffer.from(JSON.stringify([last.LiberadoEmUtc,String(last.ContratacaoId)])).toString('base64url'):null,podeOperar:user.admin||user.finance,podeEmitirRecibo:canIssueReceipt(user)};
+  return {registros,proximaPagina:rows.length>100?Buffer.from(JSON.stringify(['numero',String(last.Numero),String(last.ContratacaoId)])).toString('base64url'):null,podeOperar:user.admin||user.finance,podeEmitirRecibo:canIssueReceipt(user)};
  });
 }
 // A single consistent read uses the same eligibility, access and ordering as the queue.
@@ -57,7 +57,7 @@ export async function exportData(cfg,actor,q={},maxRows=100000){
  const predicates=filters(q);if(!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>100000)fail('LIMITE_INVALIDO');
  return transaction(cfg,actor,null,false,async(db,user)=>{
   const where=[eligible,scope(actor,user),...predicates].join(' AND ');
-  const registros=await db.query(`SELECT TOP(${maxRows+1}) ${columns} FROM Operacao.Contratacao c${joins} WHERE ${where} ORDER BY c.LiberadoEmUtc,c.ContratacaoId`);
+  const registros=await db.query(`SELECT TOP(${maxRows+1}) ${columns} FROM Operacao.Contratacao c${joins} WHERE ${where} ORDER BY c.Numero,c.ContratacaoId`);
   if(registros.length>maxRows)fail('EXPORTACAO_MUITOS_REGISTROS',413);
   const used=Object.fromEntries(Object.entries(q).filter(([,value])=>value));
   // Names are selected only through the authorized financial view; foreign IDs reveal no labels.

@@ -21,14 +21,15 @@ test('financeiro mostra centro de custo na fila e no filtro, preservando seleç�
  await page.goto(`http://127.0.0.1:${server.address().port}/fixture`);
  await page.evaluate(()=>window.dispatchEvent(new Event('jetta:fin01')));
  await page.locator('#fin01Rows tr[data-contract]').first().waitFor();
+ assert.equal((await page.locator('.fin01-order').innerText()).trim(),'· Número da contratação crescente');
  const depot=page.getByLabel('Depósito',{exact:true});
  assert.equal(await depot.locator('option[value="1"]').textContent(),'Depósito Norte · CC-001 <Norte>');
  assert.equal(await depot.locator('option[value="2"]').textContent(),'Depósito sem centro');
  assert.equal(await page.getByLabel('Prestador',{exact:true}).locator('option[value="4"]').textContent(),'Pessoa teste');
  for(const width of [1440,390]){
   await page.setViewportSize({width,height:900});
-  assert.equal(await page.locator('#fin01Rows tr[data-contract="1"] td').nth(1).locator('small').textContent(),'Depósito Norte · CC-001 <Norte>');
-  assert.equal(await page.locator('#fin01Rows tr[data-contract="2"] td').nth(1).locator('small').textContent(),'Depósito sem centro');
+  assert.equal(await page.locator('#fin01Rows tr[data-contract="1"] td').nth(2).locator('small').textContent(),'Depósito Norte · CC-001 <Norte>');
+  assert.equal(await page.locator('#fin01Rows tr[data-contract="2"] td').nth(2).locator('small').textContent(),'Depósito sem centro');
   await depot.selectOption('1');await page.waitForFunction(()=>document.querySelectorAll('#fin01Rows tr[data-contract]').length===1);
   assert.equal(new URLSearchParams(queries.at(-1)).get('depositoId'),'1');
   fs.mkdirSync('artifacts/fin01-cost-center',{recursive:true});await page.screenshot({path:`artifacts/fin01-cost-center/${width}.png`,fullPage:true});
