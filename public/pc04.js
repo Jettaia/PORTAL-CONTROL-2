@@ -101,6 +101,11 @@
  function statusBadge(status){const badge=make('span',({ABERTA:'Aberta',LIBERADA:'Liberada',CANCELADA:'Cancelada'})[status]||status||'—');badge.className='pc04-status '+({ABERTA:'pc04-status--aberta',LIBERADA:'pc04-status--liberada',CANCELADA:'pc04-status--cancelada'}[status]||'pc04-status--neutra');return badge;}
  const historyActions={DEPOSITO:'Depósito / centro de custo alterado',PREVISTOS:'Horários previstos atualizados',CRIAR:'Contratação criada',TOKEN_GERAR:'Token gerado',TOKEN_USAR:'Registro no tablet',HORARIOS:'Horários manuais registrados',HORARIO_SOL:'Horários enviados para aprovação',HORARIO_APROV:'Horários aprovados pela supervisão',HORARIO_NEGADO:'Horários negados pela supervisão',REVISAR:'Valor revisado',CONFERIR:'Liberada para pagamento',CANCELAR:'Contratação cancelada'};
  const historyFormatter=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+ const serviceDay=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'});
+ Object.assign(errors,{
+  DATA_RETROATIVA_SOMENTE_ADMIN:'Somente administradores podem registrar uma data de serviço anterior a hoje. Solicite o lançamento ao admin.',
+  MOTIVO_RETROATIVO_OBRIGATORIO:'Informe a justificativa da data retroativa.'
+ });
  function historyDate(value){if(!value)return null;const raw=String(value),date=new Date(/(?:Z|[+-]\d{2}:\d{2})$/i.test(raw)?raw:raw+'Z');return Number.isFinite(date.getTime())?date:null;}
  function historySection(events){const section=make('section');section.className='pc04-card pc04-history';section.append(make('h3','Histórico'));const list=make('ol');list.className='pc04-history-list';
   for(const e of events){const item=make('li'),action=make('strong',historyActions[e.Acao||e.Tipo]||'Evento registrado'),identity=make('p'),role=make('span',e.AtorCargo||'Perfil não informado');role.className='pc04-history-role';identity.className='pc04-history-identity';identity.append(role,make('span',e.AtorNome||'Usuário não identificado'));const date=historyDate(e.CriadoEmUtc||e.EmUtc),time=make('time',date?historyFormatter.format(date).replace(', ',' às '):'Data não disponível');if(date)time.dateTime=date.toISOString();item.append(action,identity,time);
@@ -142,9 +147,57 @@
   time.addEventListener('input',event=>{if(/^\d{4}$/.test(time.value))normalize();sync(event);});time.addEventListener('blur',event=>{normalize();sync(event);});time.addEventListener('change',sync);
   if(compact)controls.append(date,time);else for(const [text,input]of [['Data',date],['Hora',time]]){const part=make('label',text);part.htmlFor=input.id;part.append(input);controls.append(part);}
   group.append(title,controls,value);form.append(group);
-  return {get value(){return value.value;},set value(next){date.value=String(next||'').slice(0,10);time.value=String(next||'').slice(11,16);sync();}};
+  return {
+   dateInput:date,timeInput:time,sync,
+   onChange(listener){value.addEventListener('input',listener);value.addEventListener('change',listener);},
+   get value(){return value.value;},
+   set value(next){date.value=String(next||'').slice(0,10);time.value=String(next||'').slice(11,16);sync();}
+  };
  }
  function field(form,key,label,type='text',required=true){if(type==='datetime-local')return dateTimeField(form,key,label,required);const l=make('label',label),el=make(type==='select'?'select':type==='textarea'?'textarea':'input');el.id='pc04_'+key;el.name=key;if(!['select','textarea'].includes(type))el.type=type;el.required=required;if(type==='textarea')el.maxLength=800;l.append(el);form.append(l);return el;}
+ function plannedPeriod(entry,exit){
+  const exitDate=exit.dateInput,exitTime=exit.timeInput,entryTime=entry.timeInput,defaultMin=exitDate.min;
+  const update=()=>{
+   const entryDate=entry.dateInput.value;
+   exitDate.min=entryDate||defaultMin;
+   exitDate.setCustomValidity(exitDate.validity.rangeUnderflow?'A data de saída não pode ser anterior à entrada.':'');
+   const sameDay=entryDate&&entryDate===exitDate.value;
+   const hasTimes=entryTime.value&&exitTime.value&&!entryTime.validity.patternMismatch&&!exitTime.validity.patternMismatch;
+   exitTime.setCustomValidity(sameDay&&hasTimes&&exitTime.value<=entryTime.value?'No mesmo dia, a hora de saída deve ser posterior à entrada.':'');
+   exit.sync();
+  };
+  entry.onChange(update);
+  exit.onChange(update);
+  update();
+ }
+ function retroactiveFields(form,date,existingDate){
+  const canBackdate=catalog?.podeLancarRetroativo===true;
+  const reason=canBackdate?field(form,'motivoRetroativo','Justificativa da data retroativa','textarea',false):null;
+  reason?.parentElement.classList.add('pc04-retroactive-reason');
+  const update=()=>{
+   const today=serviceDay.format(new Date()),unchanged=date.value===existingDate;
+   const retroactive=!!date.value&&!unchanged&&date.value<today;
+   if(reason){
+    reason.parentElement.hidden=!retroactive;
+    reason.required=retroactive;
+    reason.setCustomValidity(retroactive&&!reason.value.trim()?errors.MOTIVO_RETROATIVO_OBRIGATORIO:'');
+   }else{
+    date.min=unchanged&&existingDate<today?existingDate:today;
+    date.setCustomValidity(retroactive?errors.DATA_RETROATIVA_SOMENTE_ADMIN:'');
+   }
+   return retroactive;
+  };
+  // Update the date constraint before the datetime field syncs its hidden value.
+  date.addEventListener('input',update,true);
+  date.addEventListener('change',update,true);
+  reason?.addEventListener('input',update);
+  update();
+  return ()=>{
+   const retroactive=update();
+   if(!form.reportValidity())return null;
+   return retroactive&&reason?{motivo:reason.value.trim()}:{};
+  };
+ }
  function options(select,rows,key,label){select.replaceChildren(new Option('Selecione',''),...rows.map(r=>new Option(r[label],String(r[key]))));}
  function depotChangeSection(r){
   const section=make('section');section.className='pc04-card pc04-depot-change';section.append(make('h3','Depósito'));
@@ -210,11 +263,14 @@
   search.addEventListener('input',()=>{provider.value='';search.setCustomValidity('Selecione um prestador da lista.');update();});search.addEventListener('focus',update);search.addEventListener('blur',hide);
   search.addEventListener('keydown',e=>{if(e.key==='Escape'&&!list.hidden){e.preventDefault();e.stopPropagation();hide();}else if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();if(list.hidden)update();active=matches.length?(active<0?(e.key==='ArrowDown'?0:matches.length-1):(active+(e.key==='ArrowDown'?1:-1)+matches.length)%matches.length):-1;highlight();}else if(e.key==='Enter'&&!list.hidden){e.preventDefault();if(matches[active])select(matches[active]);}else if(e.key==='Tab')hide();});
   const managers=()=>{const allowed=(catalog.gestores||[]).filter(g=>String(g.DepositoId)===deposito.value);options(manager,allowed,'UsuarioId','Nome');const gestor=account&&!['ADMIN','COORDENADOR'].some(role=>account.perfil===role||account.funcoes?.includes(role))&&(account.perfil==='GESTOR'||account.funcoes?.includes('GESTOR'));manager.dataset.unavailable=String(!!gestor);manager.disabled=!!gestor;if(gestor&&allowed.some(g=>String(g.UsuarioId)===String(account.id)))manager.value=String(account.id);};deposito.addEventListener('change',()=>{search.value='';provider.value='';search.setCustomValidity('Selecione um prestador da lista.');hide();managers();});if(catalog.depositos.length)deposito.value=String(catalog.depositos[0].DepositoId);managers();
-  field(f,'inicioPrevisto','Entrada prevista','datetime-local');field(f,'fimPrevisto','Saída prevista','datetime-local');const amount=field(f,'valor','Valor combinado (R$)');amount.inputMode='decimal';amount.maxLength=19;
+  const entry=field(f,'inicioPrevisto','Entrada prevista','datetime-local'),exit=field(f,'fimPrevisto','Saída prevista','datetime-local');
+  plannedPeriod(entry,exit);
+  const amount=field(f,'valor','Valor combinado (R$)');amount.inputMode='decimal';amount.maxLength=19;
   comparison(f,amount,()=>({depositoId:deposito.value,tipoServicoId:type.value,dataServico:f.elements.inicioPrevisto.value.slice(0,10)}),[deposito,type,f.elements.inicioPrevisto]);
+  const retroactive=retroactiveFields(f,entry.dateInput);
   const feedback=make('p');feedback.id='pc04CreateMessage';feedback.role='status';feedback.setAttribute('aria-live','polite');
   const submit=button('Criar contratação');submit.type='submit';const actions=make('div');actions.className='pc04-create-actions';actions.append(button('Cancelar',()=>closeDialog()),submit);f.append(feedback,actions);
-  f.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;let value;try{value=money(amount.value);}catch(err){feedback.textContent=message.textContent=err.message;return;}feedback.textContent='Verificando autorização...';await write('/api/pc04/contratacoes',{depositoId:deposito.value,prestadorId:provider.value,tipoServicoId:type.value,gestorId:manager.value,inicioPrevisto:f.elements.inicioPrevisto.value,fimPrevisto:f.elements.fimPrevisto.value,valor:value},'Contratação criada.');feedback.textContent=message.textContent;});
+  f.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;const reason=retroactive();if(!reason)return;let value;try{value=money(amount.value);}catch(err){feedback.textContent=message.textContent=err.message;return;}feedback.textContent='Verificando autorização...';await write('/api/pc04/contratacoes',{depositoId:deposito.value,prestadorId:provider.value,tipoServicoId:type.value,gestorId:manager.value,inicioPrevisto:f.elements.inicioPrevisto.value,fimPrevisto:f.elements.fimPrevisto.value,valor:value,...reason},'Contratação criada.');feedback.textContent=message.textContent;});
   return block.section;
  }
  const filterColumns=[['numero','Número','text'],['prestador','Prestador','text'],['depositoId','Depósito','select'],['centroCusto','Centro de Custo','text'],['gestor','Gestor responsável','text'],['dataServico','Data do serviço','period'],['valor','Valor (R$)','text'],['situacao','Situação','select']];
@@ -266,7 +322,19 @@
   const released=r.Status==='LIBERADA'||r.LiberacaoBloqueada===true||Number(r.LiberacaoBloqueada)===1||!!r.PagoEmUtc,pending=!!r.HorarioPendenteId||(data.solicitacoesHorarios||[]).some(s=>s.Status==='PENDENTE');approvalDetails(data,released);
   if(released){const note=make('p','Contratação já liberada para pagamento. Horários, revisão do valor e cancelamento estão bloqueados.');note.className='pc04-lock-notice';detail.append(note);}
   if(data.podeOperar===true&&r.Status!=='CANCELADA'){
-   {const block=form('Horários previstos'),f=block.form,entry=field(f,'editarInicioPrevisto','Entrada prevista','datetime-local'),exit=field(f,'editarFimPrevisto','Saída prevista','datetime-local');entry.value=r.InicioPrevisto?String(r.InicioPrevisto).slice(0,16):'';exit.value=r.FimPrevisto?String(r.FimPrevisto).slice(0,16):'';const save=button('Salvar horários previstos');save.type='submit';f.append(save);f.addEventListener('submit',e=>{e.preventDefault();if(released||pending)return;writeAction('previstos',{inicioPrevisto:entry.value,fimPrevisto:exit.value},'Horários previstos atualizados.');});if(released||pending)disableSection(block.section);detail.append(block.section);}
+   {
+    const block=form('Horários previstos'),f=block.form,entry=field(f,'editarInicioPrevisto','Entrada prevista','datetime-local'),exit=field(f,'editarFimPrevisto','Saída prevista','datetime-local');
+    entry.value=r.InicioPrevisto?String(r.InicioPrevisto).slice(0,16):'';exit.value=r.FimPrevisto?String(r.FimPrevisto).slice(0,16):'';
+    plannedPeriod(entry,exit);
+    const retroactive=retroactiveFields(f,entry.dateInput,r.DataServico);
+    const save=button('Salvar horários previstos');save.type='submit';f.append(save);
+    f.addEventListener('submit',e=>{
+     e.preventDefault();if(released||pending)return;
+     const reason=retroactive();if(!reason)return;
+     writeAction('previstos',{inicioPrevisto:entry.value,fimPrevisto:exit.value,...reason},'Horários previstos atualizados.');
+    });
+    if(released||pending)disableSection(block.section);detail.append(block.section);
+   }
 
    if(pc05&&data.pc05===true){const block=make('section');block.className='pc04-card';block.append(make('h3','Código de entrada e saída'),make('p','O prestador usa os quatro primeiros dígitos do CPF no tablet para registrar a entrada e, depois, a saída. O código é sempre o mesmo e não precisa ser gerado.'));const code=make('input');code.type='text';code.readOnly=true;code.value=data.codigoRegistro||'';code.setAttribute('aria-label','Código para entrada e saída');code.className='pc05-fixed-code';block.append(code);if(!data.codigoRegistro)block.append(make('p','Confira o CPF no cadastro do prestador.'));const rows=make('div');rows.className='pc04-token-rows';for(const [title,value,note]of [['Entrada',r.EntradaReal,'Aguardando registro de entrada'],['Saída',r.SaidaReal,r.EntradaReal?'Aguardando registro de saída':'Disponível após o registro de entrada']]){const line=make('div'),description=make('div');description.append(make('h4',title),make('p',value?'Registrada às '+String(value).slice(11,16):note));line.append(description);rows.append(line);}block.append(rows);if(pending)block.append(make('p','O registro no tablet aguarda a decisão da supervisão sobre os horários.'));detail.append(block);}
    {const time=form('Horários reais manuais'),f=time.form,entry=field(f,'entradaReal','Entrada real','datetime-local'),exit=field(f,'saidaReal','Saída real','datetime-local'),reason=field(f,'motivoHorario','Motivo dos horários manuais','textarea');entry.value=r.EntradaReal?String(r.EntradaReal).slice(0,16):'';exit.value=r.SaidaReal?String(r.SaidaReal).slice(0,16):'';const save=button('Salvar horários manuais');save.type='submit';f.append(save);if(!released&&!pending)time.section.append(make('p',(data.podeRegistrarHorariosDireto??(data.podeAprovarHorarios===true&&[account?.perfil,...(account?.funcoes||[])].some(role=>['ADMIN','COORDENADOR'].includes(role))))?'Os horários serão registrados diretamente, sem necessidade de aprovação.':'Os horários enviados serão analisados pela supervisão antes de valerem.'));f.addEventListener('submit',e=>{e.preventDefault();if(released||pending)return;writeAction('horarios',{entradaReal:entry.value,saidaReal:exit.value,motivo:reason.value.trim()},result=>result.HorarioSolicitado?'Horários enviados para aprovação da supervisão.':'Horários manuais registrados.');});if(released||pending)disableSection(time.section);detail.append(time.section);}

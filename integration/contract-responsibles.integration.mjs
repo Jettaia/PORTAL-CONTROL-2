@@ -43,17 +43,45 @@ test('ADM: responsáveis incluem gestores e coordenadores vinculados ao depósit
   const inactive=await make('inativo',['COORDENADOR'],[1]);
   await db.query(`UPDATE Seguranca.UsuarioDeposito SET RevogadoEmUtc=SYSUTCDATETIME() WHERE UsuarioId=${revoked.id};UPDATE Seguranca.Usuario SET Ativo=0 WHERE UsuarioId=${inactive.id}`);
   const catalog=(await call('/api/pc04/catalogo',admin)).data;
+  assert.equal(catalog.podeLancarRetroativo,true);
+  assert.equal((await call('/api/pc04/catalogo',coordinator.cookie)).data.podeLancarRetroativo,false);
   const ids=depot=>catalog.gestores.filter(g=>Number(g.DepositoId)===depot).map(g=>Number(g.UsuarioId));
   assert.ok(ids(1).includes(manager.id),'gestor vinculado deve aparecer');
   assert.ok(ids(1).includes(coordinator.id),'coordenador vinculado deve aparecer');
   for(const actor of [outside,finance,revoked,inactive])assert.ok(!ids(1).includes(actor.id),'usuario inelegivel deve ficar fora');
   assert.ok(ids(2).includes(outside.id));assert.ok(!ids(2).includes(manager.id));assert.ok(!ids(2).includes(coordinator.id));
-  const body={depositoId:1,prestadorId:1,tipoServicoId:1,gestorId:coordinator.id,inicioPrevisto:'2026-11-20T08:00',fimPrevisto:'2026-11-20T17:00',valor:'150.00'};
-  const contract=(await call('/api/pc04/contratacoes',admin,body,201)).data.resultado;
+  const dateInBrasilia=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'});
+  const dateAt=offset=>dateInBrasilia.format(Date.now()+offset*86400000);
+  const period=day=>({inicioPrevisto:day+'T08:00',fimPrevisto:day+'T17:00'});
+  const root='/api/pc04/contratacoes';
+  const body={depositoId:1,prestadorId:1,tipoServicoId:1,gestorId:coordinator.id,...period(dateAt(1)),valor:'150.00'};
+  let contract=(await call(root,admin,body,201)).data.resultado;
   assert.equal(Number(contract.GestorResponsavelId),coordinator.id);
   for(const actor of [outside,finance,revoked,inactive])await call('/api/pc04/contratacoes',admin,{...body,gestorId:actor.id},403);
-  await call('/api/pc04/contratacoes/'+contract.ContratacaoId+'/deposito',admin,{versao:Number(contract.Versao),depositoId:2,gestorId:coordinator.id,motivo:'Troca de unidade'},403);
-  const moved=(await call('/api/pc04/contratacoes/'+contract.ContratacaoId+'/deposito',admin,{versao:Number(contract.Versao),depositoId:2,gestorId:outside.id,motivo:'Troca de unidade'})).data.resultado;
+  const retroactive={...body,...period(dateAt(-2))},edit={versao:Number(contract.Versao),...period(dateAt(-3))};
+  const contractPath=root+'/'+contract.ContratacaoId,editPath=contractPath+'/previstos';
+  for(const actor of [manager,coordinator]){
+   const refusal=(await call(root,actor.cookie,{...retroactive,gestorId:actor.id},403)).data;
+   assert.equal(refusal.erro,'DATA_RETROATIVA_SOMENTE_ADMIN');
+   assert.equal((await call(editPath,actor.cookie,edit,403)).data.erro,'DATA_RETROATIVA_SOMENTE_ADMIN');
+  }
+  assert.equal((await call(root,admin,{...retroactive,motivo:'  '},400)).data.erro,'MOTIVO_RETROATIVO_OBRIGATORIO');
+  assert.equal((await call(editPath,admin,edit,400)).data.erro,'MOTIVO_RETROATIVO_OBRIGATORIO');
+  const motivoCriacao='Solicitação recebida após o serviço.';
+  const motivoEdicao='Data corrigida conforme o registro da operação.';
+  const created=(await call(root,admin,{...retroactive,motivo:motivoCriacao},201)).data.resultado;
+  contract=(await call(editPath,admin,{...edit,motivo:motivoEdicao})).data.resultado;
+  for(const [record,action,motivo] of [[created,'CRIAR',motivoCriacao],[contract,'PREVISTOS',motivoEdicao]]){
+   const detail=(await call(root+'/'+record.ContratacaoId,admin)).data;
+   const event=detail.eventos.findLast(e=>e.Acao===action);
+   assert.equal(event.Motivo,motivo);
+   assert.equal(event.AtorCargo,'ADMIN');
+   assert.equal(Number(event.AtorUsuarioId),1);
+  }
+  assert.equal(created.DataServico,retroactive.inicioPrevisto.slice(0,10));
+  assert.equal(contract.DataServico,edit.inicioPrevisto.slice(0,10));
+  await call(contractPath+'/deposito',admin,{versao:Number(contract.Versao),depositoId:2,gestorId:coordinator.id,motivo:'Troca de unidade'},403);
+  const moved=(await call(contractPath+'/deposito',admin,{versao:Number(contract.Versao),depositoId:2,gestorId:outside.id,motivo:'Troca de unidade'})).data.resultado;
   assert.equal(Number(moved.GestorResponsavelId),outside.id);
  }finally{
   if(server)await new Promise(r=>server.close(r));if(db)await db.close();

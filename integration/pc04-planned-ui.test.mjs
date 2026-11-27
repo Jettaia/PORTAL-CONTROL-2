@@ -9,6 +9,7 @@ let browser,browserServer;
 try{
  browserServer=await chromium.launchServer({channel:process.env.PLAYWRIGHT_CHANNEL||(process.platform==='win32'?'msedge':undefined),headless:true,host:'127.0.0.1'});browser=await chromium.connect(browserServer.wsEndpoint());
  const page=await browser.newPage({viewport:{width:1440,height:1100}});page.setDefaultTimeout(8000);let created=false;const requests=[],errors=[];
+ await page.clock.setFixedTime(new Date('2026-11-05T15:00:00Z'));
  page.on('pageerror',e=>errors.push(e.message));
  const row={ContratacaoId:999,Numero:999,DepositoId:1,PrestadorId:1,TipoServicoId:1,Prestador:'Prestador sintético',Deposito:'Depósito sintético',Tipo:'Descarga',DataServico:'2026-11-05',InicioPrevisto:'2026-11-05T08:00',FimPrevisto:'2026-11-05T18:00',Valor:'100.00',Status:'ABERTA',Versao:1,GestorResponsavelId:1,GestorResponsavel:'Administrador sintético',CriadoPor:1};
  await page.route('**/api/**',async route=>{

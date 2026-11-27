@@ -46,7 +46,10 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
   await db.query(`INSERT Cadastro.PrestadorDeposito(PrestadorId,DepositoId,ConcedidoPor) VALUES(${provider},2,1)`);
   const aId=Number((await db.query("SELECT UsuarioId FROM Seguranca.Usuario WHERE Email=N'a@example.test'"))[0].UsuarioId),bId=Number((await db.query("SELECT UsuarioId FROM Seguranca.Usuario WHERE Email=N'b@example.test'"))[0].UsuarioId);
   const root='/api/pc04/contratacoes';
-  const body={depositoId:1,gestorId:aId,prestadorId:Number(provider),tipoServicoId:1,inicioPrevisto:'2026-11-10T22:00',fimPrevisto:'2026-11-11T06:00',valor:'125.50'};
+  const dateInBrasilia=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'});
+  const testStart=Date.now();
+  const [plannedDay,serviceDay,nextDay,paymentDay,cancellationDay]=[1,2,3,4,5].map(days=>dateInBrasilia.format(testStart+days*86400000));
+  const body={depositoId:1,gestorId:aId,prestadorId:Number(provider),tipoServicoId:1,inicioPrevisto:serviceDay+'T22:00',fimPrevisto:nextDay+'T06:00',valor:'125.50'};
   const post=(cookie,suffix,data)=>call(root+suffix,{cookie,body:data});
   const expectStatus=async(response,status)=>{assert.equal(response.status,status,JSON.stringify(await response.clone().json()));return response.json();};
   await expectStatus(await post(undefined,'',body),401);
@@ -66,32 +69,32 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
   t.diagnostic(`Criação concorrente permitida: depósito ${row.DepositoId}; sequência e conclusão validadas nesse depósito`);
   const detail=async cookie=>expectStatus(await call(root+'/'+id,{cookie}),200);
   await expectStatus(await call(root+'/'+id,{cookie:other}),404);
-  const planned={inicioPrevisto:'2026-11-09T21:00',fimPrevisto:'2026-11-10T05:00'};
+  const planned={inicioPrevisto:plannedDay+'T21:00',fimPrevisto:serviceDay+'T05:00'};
   await expectStatus(await post(finance,'/'+id+'/previstos',{versao:Number(row.Versao),...planned}),403);
   await expectStatus(await post(other,'/'+id+'/previstos',{versao:Number(row.Versao),...planned}),404);
   await db.query(`INSERT Operacao.ContratacaoToken(ContratacaoId,Tipo,CodigoHash,EmissorId,ExpiraEmUtc) VALUES(${id},'ENTRADA','${hashToken(crypto.randomBytes(20))}',${aId},DATEADD(hour,1,SYSUTCDATETIME()))`);
   row=(await expectStatus(await post(owner,'/'+id+'/previstos',{versao:Number(row.Versao),...planned}),200)).resultado;
   assert.equal((await detail(owner)).registro.InicioPrevisto,planned.inicioPrevisto);
-  assert.equal(row.DataServico,'2026-11-09');
+  assert.equal(row.DataServico,plannedDay);
   assert.equal(Number((await db.query(`SELECT COUNT(*) N FROM Operacao.ContratacaoToken WHERE ContratacaoId=${id} AND InvalidadoEmUtc IS NOT NULL`))[0].N),1);
-  const filtered=await expectStatus(await call(root+'?dataServico=2026-11-09',{cookie:owner}),200);assert.ok(filtered.registros.some(r=>String(r.ContratacaoId)===String(id)));
+  const filtered=await expectStatus(await call(root+'?dataServico='+plannedDay,{cookie:owner}),200);assert.ok(filtered.registros.some(r=>String(r.ContratacaoId)===String(id)));
 
   await expectStatus(await post(owner,'/'+id+'/previstos',{versao:Number(row.Versao)-1,...planned}),409);
   await expectStatus(await post(admin,'/'+id+'/previstos',{versao:Number(row.Versao),...planned,fimPrevisto:planned.inicioPrevisto}),400);
-  row=(await expectStatus(await post(admin,'/'+id+'/previstos',{versao:Number(row.Versao),inicioPrevisto:'2026-11-10T20:00',fimPrevisto:'2026-11-11T06:00'}),200)).resultado;
-  assert.equal(row.DataServico,'2026-11-10');
+  row=(await expectStatus(await post(admin,'/'+id+'/previstos',{versao:Number(row.Versao),inicioPrevisto:serviceDay+'T20:00',fimPrevisto:nextDay+'T06:00'}),200)).resultado;
+  assert.equal(row.DataServico,serviceDay);
   await expectStatus(await post(owner,'/'+id+'/conferir',{versao:Number(row.Versao)}),409);
-  await expectStatus(await post(finance,'/'+id+'/horarios',{versao:Number(row.Versao),entradaReal:'2026-11-10T22:00',saidaReal:'2026-11-11T03:00',motivo:'Registro esquecido'}),403);
+  await expectStatus(await post(finance,'/'+id+'/horarios',{versao:Number(row.Versao),entradaReal:serviceDay+'T22:00',saidaReal:nextDay+'T03:00',motivo:'Registro esquecido'}),403);
   // Inactivation and unlink must not prevent completion of existing agreements.
   await db.query(`UPDATE Cadastro.Prestador SET Ativo=0 WHERE PrestadorId=${provider};UPDATE Cadastro.PrestadorDeposito SET RevogadoEmUtc=SYSUTCDATETIME() WHERE PrestadorId=${provider};UPDATE Cadastro.Deposito SET Ativo=0 WHERE DepositoId=${row.DepositoId};UPDATE Cadastro.TipoServico SET Ativo=0 WHERE TipoServicoId=1;`);
-  row=(await expectStatus(await post(owner,'/'+id+'/horarios',{versao:Number(row.Versao),entradaReal:'2026-11-10T22:00',saidaReal:'2026-11-11T03:00',motivo:'Registro esquecido'}),200)).resultado;
+  row=(await expectStatus(await post(owner,'/'+id+'/horarios',{versao:Number(row.Versao),entradaReal:serviceDay+'T22:00',saidaReal:nextDay+'T03:00',motivo:'Registro esquecido'}),200)).resultado;
   assert.equal(row.Valor,'125.50');assert.equal(row.EntradaReal,null);assert.equal(row.HorarioSolicitado,true);
   await expectStatus(await post(owner,'/'+id+'/conferir',{versao:Number(row.Versao)}),409);
   await expectStatus(await post(owner,'/'+id+'/horarios/'+row.HorarioPendenteId+'/decidir',{versao:Number(row.Versao),aprovar:true}),403);
   await expectStatus(await post(owner,'/'+id+'/previstos',{versao:Number(row.Versao),...planned}),409);
   row=(await expectStatus(await post(admin,'/'+id+'/horarios/'+row.HorarioPendenteId+'/decidir',{versao:Number(row.Versao),aprovar:true}),200)).resultado;
   await expectStatus(await post(owner,'/'+id+'/previstos',{versao:Number(row.Versao),...planned}),409);
-  assert.equal((await detail(owner)).registro.DataServico,'2026-11-10');
+  assert.equal((await detail(owner)).registro.DataServico,serviceDay);
   const race=await Promise.all(['130.00','140.00'].map(valor=>post(owner,'/'+id+'/revisar',{versao:Number(row.Versao),valor,motivo:'Correção antes da conferência'})));
   assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);row=(await race.find(r=>r.status===200).json()).resultado;
   assert.equal(row.Status,'ABERTA');assert.equal(row.ValorLiberado,null);
@@ -102,14 +105,14 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
    await expectStatus(await post(cookie,'/'+id+'/previstos',{versao:Number(row.Versao),...planned}),409);
    await expectStatus(await post(cookie,'/'+id+'/revisar',{versao:Number(row.Versao),valor:'200.00',motivo:'Tentativa após liberação'}),409);
    await expectStatus(await post(cookie,'/'+id+'/cancelar',{versao:Number(row.Versao),motivo:'Tentativa após liberação'}),409);
-   await expectStatus(await post(cookie,'/'+id+'/horarios',{versao:Number(row.Versao),entradaReal:'2026-11-10T22:00',saidaReal:'2026-11-11T04:00',motivo:'Tentativa após liberação'}),409);
+   await expectStatus(await post(cookie,'/'+id+'/horarios',{versao:Number(row.Versao),entradaReal:serviceDay+'T22:00',saidaReal:nextDay+'T04:00',motivo:'Tentativa após liberação'}),409);
   }
   const wallet=await expectStatus(await call(root,{cookie:finance}),200);assert.ok(wallet.registros.some(r=>String(r.ContratacaoId)===String(id)));
   const history=await detail(owner);assert.ok(history.eventos.length>=5);
   await db.query(`UPDATE Cadastro.Prestador SET Ativo=1 WHERE PrestadorId=${provider};UPDATE Cadastro.PrestadorDeposito SET RevogadoEmUtc=NULL WHERE PrestadorId=${provider};UPDATE Cadastro.Deposito SET Ativo=1;UPDATE Cadastro.TipoServico SET Ativo=1;`);
   await expectStatus(await post(a,'',body),201);
   // Numbering is per depot (migration36); the earlier race may have been won by B.
-  const next={...body,depositoId:Number(row.DepositoId),gestorId:Number(row.GestorResponsavelId),dataServico:'2026-11-12',inicioPrevisto:'2026-11-12T08:00',fimPrevisto:'2026-11-12T12:00'};
+  const next={...body,depositoId:Number(row.DepositoId),gestorId:Number(row.GestorResponsavelId),dataServico:paymentDay,inicioPrevisto:paymentDay+'T08:00',fimPrevisto:paymentDay+'T12:00'};
   let after=(await expectStatus(await post(owner,'',next),201)).resultado;assert.equal(String(after.DepositoId),String(row.DepositoId));assert.ok(BigInt(after.Numero)>BigInt(number));
   after=(await expectStatus(await post(admin,'/'+after.ContratacaoId+'/horarios',{versao:Number(after.Versao),entradaReal:next.inicioPrevisto,saidaReal:next.fimPrevisto,motivo:'Registro manual ADMIN'}),200)).resultado;
   after=(await expectStatus(await post(owner,'/'+after.ContratacaoId+'/conferir',{versao:Number(after.Versao)}),200)).resultado;
@@ -117,7 +120,7 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
   const paid=(await db.query(`SELECT CONVERT(varchar(23),PagoEmUtc,126) PagoEmUtc FROM Operacao.Contratacao WHERE ContratacaoId=${after.ContratacaoId}`))[0].PagoEmUtc;
   await expectStatus(await post(owner,'/'+after.ContratacaoId+'/cancelar',{versao:Number(after.Versao),motivo:'Não deve apagar pagamento'}),409);
   assert.equal((await db.query(`SELECT CONVERT(varchar(23),PagoEmUtc,126) PagoEmUtc FROM Operacao.Contratacao WHERE ContratacaoId=${after.ContratacaoId}`))[0].PagoEmUtc,paid);
-  const cancellable=(await expectStatus(await post(a,'',{...body,dataServico:'2026-11-13',inicioPrevisto:'2026-11-13T08:00',fimPrevisto:'2026-11-13T12:00'}),201)).resultado;
+  const cancellable=(await expectStatus(await post(a,'',{...body,dataServico:cancellationDay,inicioPrevisto:cancellationDay+'T08:00',fimPrevisto:cancellationDay+'T12:00'}),201)).resultado;
   const cancelled=(await expectStatus(await post(a,'/'+cancellable.ContratacaoId+'/cancelar',{versao:Number(cancellable.Versao),motivo:'Antes da liberação'}),200)).resultado;assert.equal(cancelled.Status,'CANCELADA');
   const snapshotBefore=await snapshot(db),migration=fs.readFileSync(new URL('../pilot-local/contract-planning.sql',import.meta.url),'utf8').replace('/*PILOT_GUARD*/',`IF NOT (${targetGuard}) THROW 55900,N'Destino recusado',1;`);
   for(let i=0;i<2;i++){await db.beginTransaction();try{for(const batch of migration.split(/^\s*GO\s*$/im).filter(s=>s.trim()))await db.query(batch);assert.deepEqual(await snapshot(db),snapshotBefore);await db.commit();}catch(e){await db.rollback();throw e;}}

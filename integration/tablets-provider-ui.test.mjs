@@ -9,6 +9,7 @@ test('Prestador integrado e tablet com múltiplos depósitos',async()=>{
  const browser=await chromium.launch({channel:'msedge',headless:true});
  try{
   const page=await browser.newPage({viewport:{width:1440,height:1050},hasTouch:true});page.setDefaultTimeout(4000);const errors=[],writes=[];let tablets=[];
+  await page.clock.setFixedTime(new Date('2026-11-12T15:00:00Z'));
   page.on('pageerror',e=>errors.push(e.message));
   const depositos=[{DepositoId:1,Nome:'Depósito Norte',CentroCusto:'CC-101'},{DepositoId:2,Nome:'Depósito Sul',CentroCusto:'CC-202'}];
   await page.route('**/api/**',async route=>{

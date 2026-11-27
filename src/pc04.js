@@ -8,6 +8,7 @@ const fail=(message,status=400)=>{throw new PlanningError(message,status);};
 const yes=v=>v===true||v===1||v===1n||v==='1';
 const json=value=>JSON.stringify(value,(_key,v)=>typeof v==='bigint'?v.toString():v);
 const keys=(body,allowed)=>{if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!allowed.includes(k)))fail('CAMPOS_INVALIDOS');};
+const serviceDay=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'});
 function identifier(value){if(!['string','number','bigint'].includes(typeof value)||!/^[1-9]\d*$/.test(String(value)))fail('IDENTIFICADOR_INVALIDO');try{return n(value);}catch{fail('IDENTIFICADOR_INVALIDO');}}
 function date(value){
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||value<'2000-01-01'||value>'9998-12-31')fail('DATA_INVALIDA');
@@ -21,10 +22,15 @@ function period(start,end,serviceDate){
  timestamp(start);timestamp(end);if(end<=start)fail('PERIODO_INVALIDO');
  if(serviceDate){const next=new Date(serviceDate+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);if(!start.startsWith(serviceDate+'T')||end.slice(0,10)>next.toISOString().slice(0,10))fail('PERIODO_INVALIDO');}
 }
-function reason(value){if(typeof value!=='string'||!value.trim()||value.trim().length>800)fail('MOTIVO_OBRIGATORIO');return value.trim();}
+function reason(value,error='MOTIVO_OBRIGATORIO'){if(typeof value!=='string'||!value.trim()||value.trim().length>800)fail(error);return value.trim();}
+function retroactiveReason(user,serviceDate,motivo,previousDate){
+ if(serviceDate===previousDate||serviceDate>=serviceDay.format(new Date()))return null;
+ if(!user.admin)fail('DATA_RETROATIVA_SOMENTE_ADMIN',403);
+ return reason(motivo,'MOTIVO_RETROATIVO_OBRIGATORIO');
+}
 function version(value){if(!Number.isSafeInteger(value)||value<1)fail('VERSAO_INVALIDA');return value;}
 function creationInput(body){
- keys(body,['depositoId','prestadorId','tipoServicoId','gestorId','dataServico','inicioPrevisto','fimPrevisto','valor']);
+ keys(body,['depositoId','prestadorId','tipoServicoId','gestorId','dataServico','inicioPrevisto','fimPrevisto','valor','motivo']);
  const v={depositoId:identifier(body.depositoId),prestadorId:identifier(body.prestadorId),tipoServicoId:identifier(body.tipoServicoId),gestorId:identifier(body.gestorId),dataServico:timestamp(body.inicioPrevisto).slice(0,10),inicioPrevisto:body.inicioPrevisto,fimPrevisto:body.fimPrevisto,valor:money(body.valor)};
  if(body.dataServico!==undefined&&date(body.dataServico)!==v.dataServico)fail('PERIODO_INVALIDO');
  period(v.inicioPrevisto,v.fimPrevisto,v.dataServico);return v;
@@ -75,7 +81,7 @@ async function contractHistory(db,id){return db.query(`SELECT e.EventoId,e.Acao,
 export async function catalog(cfg,actor){return transaction(cfg,actor,null,false,async(db,user)=>{
  const depositosFiltro=await db.query(`SELECT f.DepositoId,f.Nome FROM Cadastro.Deposito f WHERE ${scope(actor,user,'f')} ORDER BY f.Nome,f.DepositoId`);
  if(!user.operational)return {depositosFiltro,pc04:true,podeOperar:false,podeAprovarHorarios:false,depositos:[],tipos:[],prestadores:[],gestores:[]};
- return {depositosFiltro,pc04:true,podeOperar:true,podeAprovarHorarios:user.admin||user.coordinator,depositos:await db.query(`SELECT f.DepositoId,f.Nome,f.CentroCusto FROM Cadastro.Deposito f WHERE f.Ativo=1 AND ${scope(actor,user,'f')} ORDER BY f.Nome`),tipos:await db.query('SELECT TipoServicoId,Nome FROM Cadastro.TipoServico WHERE Ativo=1 ORDER BY Nome'),prestadores:await db.query(`SELECT p.PrestadorId,p.Nome,p.CPF,pf.DepositoId FROM Cadastro.Prestador p JOIN Cadastro.PrestadorDeposito pf ON pf.PrestadorId=p.PrestadorId AND pf.RevogadoEmUtc IS NULL JOIN Cadastro.Deposito f ON f.DepositoId=pf.DepositoId AND f.Ativo=1 WHERE p.Ativo=1 AND ${scope(actor,user,'f')} ORDER BY p.Nome,pf.DepositoId`),gestores:await db.query(`SELECT u.UsuarioId,u.Nome,f.DepositoId FROM Seguranca.Usuario u CROSS JOIN Cadastro.Deposito f WHERE u.Ativo=1 AND f.Ativo=1 AND ${scope(actor,user,'f')} AND ${responsibleScope('f.DepositoId')} ORDER BY u.Nome,u.UsuarioId,f.DepositoId`)};
+ return {depositosFiltro,pc04:true,podeOperar:true,podeLancarRetroativo:user.admin,podeAprovarHorarios:user.admin||user.coordinator,depositos:await db.query(`SELECT f.DepositoId,f.Nome,f.CentroCusto FROM Cadastro.Deposito f WHERE f.Ativo=1 AND ${scope(actor,user,'f')} ORDER BY f.Nome`),tipos:await db.query('SELECT TipoServicoId,Nome FROM Cadastro.TipoServico WHERE Ativo=1 ORDER BY Nome'),prestadores:await db.query(`SELECT p.PrestadorId,p.Nome,p.CPF,pf.DepositoId FROM Cadastro.Prestador p JOIN Cadastro.PrestadorDeposito pf ON pf.PrestadorId=p.PrestadorId AND pf.RevogadoEmUtc IS NULL JOIN Cadastro.Deposito f ON f.DepositoId=pf.DepositoId AND f.Ativo=1 WHERE p.Ativo=1 AND ${scope(actor,user,'f')} ORDER BY p.Nome,pf.DepositoId`),gestores:await db.query(`SELECT u.UsuarioId,u.Nome,f.DepositoId FROM Seguranca.Usuario u CROSS JOIN Cadastro.Deposito f WHERE u.Ativo=1 AND f.Ativo=1 AND ${scope(actor,user,'f')} AND ${responsibleScope('f.DepositoId')} ORDER BY u.Nome,u.UsuarioId,f.DepositoId`)};
 });}
 function depositIds(value){
  if(typeof value!=='string'||value.length>10000||!value.trim())fail('FILTRO_INVALIDO');
@@ -135,16 +141,17 @@ export async function detail(cfg,actor,id){identifier(id);return transaction(cfg
 async function branchAllowed(db,actor,branch){return (await db.query(`SELECT 1 V FROM Seguranca.UsuarioDeposito WHERE UsuarioId=${identifier(actor)} AND DepositoId=${identifier(branch)} AND RevogadoEmUtc IS NULL`)).length>0;}
 export async function create(cfg,actor,token,body){const v=creationInput(body);return transaction(cfg,actor,token,true,async(db,user)=>{
  if(!user.admin&&!user.coordinator&&v.gestorId!==identifier(actor))fail('GESTOR_RESPONSAVEL_FIXO',403);
+ const motivo=retroactiveReason(user,v.dataServico,body.motivo);
  if(!(await db.query(`SELECT f.DepositoId FROM Cadastro.Deposito f WITH(HOLDLOCK) WHERE f.DepositoId=${v.depositoId} AND f.Ativo=1 AND ${scope(actor,user,'f')}`)).length)fail('DEPOSITO_NAO_AUTORIZADA',403);
  if(!(await db.query(`SELECT u.UsuarioId FROM Seguranca.Usuario u WITH(HOLDLOCK) WHERE u.UsuarioId=${v.gestorId} AND u.Ativo=1 AND ${responsibleScope(v.depositoId)}`)).length)fail('GESTOR_RESPONSAVEL_INDISPONIVEL',403);
  if(!(await db.query(`SELECT p.PrestadorId FROM Cadastro.Prestador p WITH(HOLDLOCK) JOIN Cadastro.PrestadorDeposito pf ON pf.PrestadorId=p.PrestadorId AND pf.DepositoId=${v.depositoId} AND pf.RevogadoEmUtc IS NULL WHERE p.PrestadorId=${v.prestadorId} AND p.Ativo=1`)).length)fail('PRESTADOR_SEM_VINCULO_ATIVO',409);
  if(!(await db.query(`SELECT TipoServicoId FROM Cadastro.TipoServico WITH(HOLDLOCK) WHERE TipoServicoId=${v.tipoServicoId} AND Ativo=1`)).length)fail('TIPO_INATIVO',409);
  // transaction() holds the PC04 application lock through commit; canceled rows retain their number.
  const inserted=(await db.query(`INSERT Operacao.Contratacao(Numero,DepositoId,PrestadorId,TipoServicoId,GestorResponsavelId,DataServico,InicioPrevisto,FimPrevisto,Valor,CriadoPor) OUTPUT inserted.ContratacaoId SELECT COALESCE(MAX(Numero),0)+1,${v.depositoId},${v.prestadorId},${v.tipoServicoId},${v.gestorId},'${v.dataServico}','${v.inicioPrevisto}:00','${v.fimPrevisto}:00',${v.valor},${identifier(actor)} FROM (SELECT Numero FROM Operacao.Contratacao WITH(UPDLOCK,HOLDLOCK) WHERE DepositoId=${v.depositoId} UNION ALL SELECT Numero FROM Operacao.ContratacaoNumeroExcluido WHERE DepositoId=${v.depositoId} UNION ALL SELECT Numero FROM Operacao.ContratacaoNumeroTransferido WHERE DepositoId=${v.depositoId}) numeros`))[0];
- if(!inserted)throw Error('Contratação não persistida');await event(db,actor,inserted.ContratacaoId,'CRIAR',{dados:v});return record(db,actor,user,inserted.ContratacaoId,true);
+ if(!inserted)throw Error('Contratação não persistida');await event(db,actor,inserted.ContratacaoId,'CRIAR',{dados:v,...(motivo?{motivo}:{})});return record(db,actor,user,inserted.ContratacaoId,true);
 });}
 export async function change(cfg,actor,token,id,action,body){
- identifier(id);const fields={previstos:['inicioPrevisto','fimPrevisto'],horarios:['entradaReal','saidaReal','motivo'],conferir:[],revisar:['valor','motivo'],cancelar:['motivo']};
+ identifier(id);const fields={previstos:['inicioPrevisto','fimPrevisto','motivo'],horarios:['entradaReal','saidaReal','motivo'],conferir:[],revisar:['valor','motivo'],cancelar:['motivo']};
  if(!Object.hasOwn(fields,action))fail('ACAO_INVALIDA');keys(body,['versao',...fields[action]]);version(body.versao);
  const why=['conferir','previstos'].includes(action)?null:reason(body.motivo),amount=action==='revisar'?money(body.valor):null;
  if(action==='horarios')period(body.entradaReal,body.saidaReal);
@@ -156,12 +163,13 @@ export async function change(cfg,actor,token,id,action,body){
   if(previous.PagoEmUtc)fail('CONTRATACAO_PAGA_PRESERVADA',409);
   if(previous.Status==='CANCELADA')fail('CONTRATACAO_CANCELADA',409);
   if(previous.HorarioPendenteId&&['horarios','conferir','previstos'].includes(action))fail('HORARIOS_PENDENTES_APROVACAO',409);
-  let set;
+  let set,motivo=why;
   const unrelease="Status='ABERTA',ValorLiberado=NULL,LiberadoEmUtc=NULL,ConferidoPor=NULL";
   if(action==='previstos'){
    const serviceDate=body.inicioPrevisto.slice(0,10);
    // Consumed tokens and real punches retain their original service-day context.
    if((previous.EntradaReal||previous.SaidaReal)&&serviceDate!==previous.DataServico)fail('DATA_COM_HORARIOS_REAIS',409);
+   motivo=retroactiveReason(user,serviceDate,body.motivo,previous.DataServico);
    set=`DataServico='${serviceDate}',InicioPrevisto='${body.inicioPrevisto}:00',FimPrevisto='${body.fimPrevisto}:00'`;
   }else if(action==='horarios'){
    period(body.entradaReal,body.saidaReal,previous.DataServico);
@@ -184,7 +192,7 @@ export async function change(cfg,actor,token,id,action,body){
   await db.query(`UPDATE Operacao.Contratacao SET ${set},Versao=Versao+1 WHERE ContratacaoId=${identifier(id)} AND Versao=${body.versao}`);
   if(action==='cancelar'&&previous.HorarioPendenteId)await db.query(`UPDATE Operacao.ContratacaoHorarioSolicitacao SET Status='CANCELADA',DecididoPor=${identifier(actor)},DecididoEmUtc=SYSUTCDATETIME() WHERE ContratacaoId=${identifier(id)} AND Status='PENDENTE'`);
   if(cfg.pc05&&['horarios','cancelar','conferir','previstos'].includes(action))await invalidateTokens(db,id);
-  await event(db,actor,id,action.toUpperCase(),{antes:previous,motivo:why,...(action==='previstos'?{inicioPrevisto:body.inicioPrevisto,fimPrevisto:body.fimPrevisto,dataServico:body.inicioPrevisto.slice(0,10)}:{}),...(action==='horarios'?{entradaReal:body.entradaReal,saidaReal:body.saidaReal,origem:'MANUAL'}:{}),...(action==='revisar'?{valor:amount}:{})});
+  await event(db,actor,id,action.toUpperCase(),{antes:previous,motivo,...(action==='previstos'?{inicioPrevisto:body.inicioPrevisto,fimPrevisto:body.fimPrevisto,dataServico:body.inicioPrevisto.slice(0,10)}:{}),...(action==='horarios'?{entradaReal:body.entradaReal,saidaReal:body.saidaReal,origem:'MANUAL'}:{}),...(action==='revisar'?{valor:amount}:{})});
   return record(db,actor,user,id,true);
  });
 }

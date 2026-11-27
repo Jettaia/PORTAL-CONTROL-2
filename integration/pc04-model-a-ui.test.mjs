@@ -11,6 +11,7 @@ test('PC04 modelo A: popup, abas, operações reais, locks e encerramento seguro
  try{
   browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL||(process.platform==='win32'?'msedge':undefined),headless:true});
   const context=await browser.newContext({viewport:{width:1531,height:960},permissions:['clipboard-read','clipboard-write']});const page=await context.newPage();page.setDefaultTimeout(5000);
+  await page.clock.setFixedTime(new Date('2026-11-12T15:00:00Z'));
   const dir='artifacts/pc04-model-a-'+process.pid;fs.mkdirSync(dir,{recursive:true});const capture=async name=>{await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:dir+'/'+name+'.png',fullPage:true});};
   const errors=[],writes=[];page.on('pageerror',e=>errors.push(e.message));let mfa=0,version=1,tokenCount=0,releaseDetail=null,holdDetail=false,conflict=false,operating=true,empty=false,expanded=false;
   const row={ContratacaoId:999,Numero:1842,DepositoId:1,PrestadorId:1,TipoServicoId:1,Prestador:'Carlos Henrique Ferreira de Albuquerque e Silva',Deposito:'Guarulhos',CentroCusto:'CC-001',Tipo:'Carga e descarga',DataServico:'2026-11-12',InicioPrevisto:'2026-11-12T08:00',FimPrevisto:'2026-11-12T17:00',Valor:'180.00',Status:'ABERTA',Versao:version,GestorResponsavelId:1,GestorResponsavel:'Ana Martins',CriadoPor:'Ana Martins'};

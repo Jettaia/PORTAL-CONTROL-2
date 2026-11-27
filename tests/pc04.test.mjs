@@ -9,6 +9,7 @@ const original={ContratacaoId:7,Numero:17,DepositoId:1,PrestadorId:3,TipoServico
 const creation={depositoId:1,prestadorId:3,tipoServicoId:2,gestorId:1,dataServico:'2026-10-28',inicioPrevisto:'2026-10-28T22:00',fimPrevisto:'2026-10-29T06:00',valor:'150.00'};
 
 test('PC-04 HTTP e serviço: ciclo individual, publicação e revisão preservam diária e histórico',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:new Date('2026-10-29T02:59:59Z')});
  const app=express();app.use(express.json());
  mountContracts(app,{pc01:true,pc02:true,pc03:true,pc04:true},{session:(req,res,next)=>{if(!req.get('x-user'))return res.sendStatus(401);req.user={id:req.get('x-user')==='bigint'?1n:req.get('x-user')==='bigint-overflow'?9007199254740992n:1};req.rawSession='pc04-test';next();},sameOrigin:(req,res,next)=>req.get('origin')==='http://local.test'?next():res.sendStatus(403)});
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>server.close());
@@ -50,8 +51,45 @@ test('PC-04 HTTP e serviço: ciclo individual, publicação e revisão preservam
  await t.test('pendência impede conferência apesar de horários válidos antigos',()=>run({suffix:'/7/conferir',body:{versao:2},status:409,queue:[...prefix(),[{...timed,HorarioPendenteId:5}]],check:r=>assert.equal(r.erro,'HORARIOS_PENDENTES_APROVACAO')}));
  await t.test('gestor não decide aprovação',()=>run({suffix:'/7/horarios/5/decidir',body:{versao:2,aprovar:true},status:403,queue:[...prefix()],check:r=>assert.equal(r.erro,'SOMENTE_ADM')}));
  const admin={...manager,Adm:1};
+ await t.test('somente admin justifica criação e mudança de data retroativa após a meia-noite em Brasília',async()=>{
+  t.mock.timers.setTime(Date.parse('2026-10-29T03:00:00Z'));
+  try{
+   const coordinator={...manager,Gestor:0,Coordenador:1};
+   const edit={versao:1,inicioPrevisto:creation.inicioPrevisto,fimPrevisto:creation.fimPrevisto};
+   const future={...original,DataServico:'2026-10-30'};
+   const noWrites=sql=>assert.ok(!sql.some(q=>/^(INSERT|UPDATE)/.test(q)));
+   const motivo='  Lançamento solicitado após o fechamento.  ';
+   const audit=(action)=>sql=>{
+    for(const start of ['INSERT Operacao.ContratacaoEvento','INSERT Seguranca.Auditoria']){
+     const statement=sql.find(q=>q.startsWith(start));
+     assert.ok(statement);
+     assert.ok(statement.includes(action));
+     const payload=JSON.parse(Buffer.from(statement.match(/0x([\da-f]+)/i)[1],'hex').toString('utf16le'));
+     assert.equal(payload.motivo,motivo.trim());
+    }
+   };
+   for(const role of [manager,coordinator]){
+    await run({suffix:'/7/previstos',body:edit,status:403,queue:[...prefix(role),[future]],check:r=>assert.equal(r.erro,'DATA_RETROATIVA_SOMENTE_ADMIN'),inspect:noWrites});
+    await run({body:{...creation,motivo},status:403,queue:prefix(role),check:r=>assert.equal(r.erro,'DATA_RETROATIVA_SOMENTE_ADMIN'),inspect:noWrites});
+   }
+   await run({body:{...creation,motivo:'   '},status:400,queue:prefix(admin),check:r=>assert.equal(r.erro,'MOTIVO_RETROATIVO_OBRIGATORIO'),inspect:noWrites});
+   await run({suffix:'/7/previstos',body:edit,status:400,queue:[...prefix(admin),[future]],check:r=>assert.equal(r.erro,'MOTIVO_RETROATIVO_OBRIGATORIO'),inspect:noWrites});
+   await run({body:{...creation,motivo},status:201,queue:[...prefix(admin),[{}],[{}],[{}],[{}],[{ContratacaoId:7}],[],[],[original]],inspect:audit('CRIAR')});
+   await run({suffix:'/7/previstos',body:{...edit,motivo},queue:[...prefix(admin),[future],[],[],[],[original]],inspect:audit('PREVISTOS')});
+   await run({suffix:'/7/previstos',body:{...edit,inicioPrevisto:'2026-10-28T21:00'},queue:[...prefix(),[original],[],[],[],[{...original,InicioPrevisto:'2026-10-28T21:00'}]],check:r=>assert.equal(r.resultado.InicioPrevisto,'2026-10-28T21:00')});
+  }finally{
+   t.mock.timers.setTime(Date.parse('2026-10-29T02:59:59Z'));
+  }
+ });
  await t.test('ADMIN grava diretamente sem alterar diária',()=>run({suffix:'/7/horarios',body:{versao:1,entradaReal:timed.EntradaReal,saidaReal:timed.SaidaReal,motivo:'Saída acordada'},queue:[...prefix(admin),[original],[],[],[],[timed]],check:r=>assert.equal(r.resultado.Valor,'150.00'),inspect:sql=>{const update=sql.find(s=>s.startsWith('UPDATE Operacao.Contratacao'));assert.ok(!/Valor\s*=/.test(update));assert.ok(sql.some(s=>s.includes('INSERT Operacao.ContratacaoEvento')));}}));
  const coordinator={...manager,Gestor:0,Coordenador:1};
+ await t.test('API recusa saída prevista anterior na criação ou edição antes de acessar o banco',async()=>{
+  for(const fimPrevisto of ['2026-10-27T23:59','2026-10-28T21:59','2026-10-28T22:00']){
+   const check=r=>assert.equal(r.erro,'PERIODO_INVALIDO');
+   await run({body:{...creation,fimPrevisto},status:400,queue:[],check});
+   await run({suffix:'/7/previstos',body:{versao:1,inicioPrevisto:creation.inicioPrevisto,fimPrevisto},status:400,queue:[],check});
+  }
+ });
  await t.test('COORDENADOR grava diretamente com motivo e sem solicitação',()=>run({suffix:'/7/horarios',body:{versao:1,entradaReal:timed.EntradaReal,saidaReal:timed.SaidaReal,motivo:'Tablet indisponível'},queue:[...prefix(coordinator),[original],[],[],[],[timed]],check:r=>{assert.equal(r.resultado.HorarioSolicitado,undefined);assert.equal(r.resultado.EntradaReal,timed.EntradaReal);assert.equal(r.resultado.SaidaReal,timed.SaidaReal);assert.equal(r.resultado.Valor,'150.00');},inspect:sql=>{assert.ok(!sql.some(s=>s.startsWith('INSERT Operacao.ContratacaoHorarioSolicitacao')));assert.ok(sql.some(s=>s.includes("EntradaOrigem='MANUAL'")));assert.ok(sql.some(s=>s.includes(Buffer.from('Tablet indisponível','utf16le').toString('hex'))&&s.includes('ContratacaoEvento')));}}));
  await t.test('detalhe do coordenador permite horários diretos',()=>run({suffix:'/7',queue:[[],[coordinator],[original],[{DepositoId:1}],[],[]],check:r=>assert.equal(r.podeRegistrarHorariosDireto,true)}));
  await t.test('coordenador não altera horários fora do depósito autorizado',()=>run({suffix:'/7/horarios',body:{versao:1,entradaReal:timed.EntradaReal,saidaReal:timed.SaidaReal,motivo:'Correção'},status:404,queue:[...prefix(coordinator),[]],check:r=>assert.equal(r.erro,'CONTRATACAO_INDISPONIVEL')}));
