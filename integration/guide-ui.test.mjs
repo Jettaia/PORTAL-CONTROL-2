@@ -43,6 +43,17 @@ test('guia A com capturas B: navegação, ampliação, impressão e logout',asyn
    assert.equal(await page.locator('#guidePage .guide-shot img').count(),steps,'Cada passo deve ter a captura correspondente');
    assert.equal(await page.locator('#guidePage .guide-shot img').evaluateAll(async images=>{images.forEach(image=>image.loading='eager');await Promise.all(images.map(image=>image.decode()));return images.every(image=>image.naturalWidth>0&&image.alt.length>0);}),true);
    assert.ok(page.url().endsWith('#guia/'+topic));
+   if(topic==='tablets'){
+    assert.equal(await page.locator('#guideArticleTitle').innerText(),'Usar links de apontamento');
+    assert.deepEqual(await page.locator('.guide-steps h4').allTextContents(),[
+     'Abra Links de apontamento','Escolha o depósito e gere o link','Copie e salve o endereço',
+     'Registre no teclado do CPF','Substitua ou revogue o link'
+    ]);
+    assert.match(await page.locator('.guide-steps').innerText(),/quatro primeiros dígitos do CPF/i);
+    assert.match(await page.locator('.guide-steps li').last().innerText(),/invalida o endereço anterior/);
+    await page.getByText('Como ativar um aparelho com código?',{exact:true}).click();
+    assert.match(await page.locator('.guide-faq details[open]').innerText(),/Cadastrar e gerar código/);
+   }
   }
   const firstImage=page.getByRole('button',{name:'Ampliar captura do passo 1',exact:true});
   await firstImage.click();
@@ -69,7 +80,7 @@ test('guia A com capturas B: navegação, ampliação, impressão e logout',asyn
   await page.getByRole('button',{name:'Voltar à visão geral',exact:true}).click();
   await page.getByRole('button',{name:'Imprimir guia',exact:true}).click();
   await page.waitForFunction(()=>window.guidePrintCalls===2);
-  assert.match((await page.evaluate(()=>window.guidePrinted)).text,/Cadastrar e ativar tablet/);
+  assert.match((await page.evaluate(()=>window.guidePrinted)).text,/Usar links de apontamento/);
   assert.equal((await page.evaluate(()=>window.guidePrinted)).images,28);
   for(const [screen,topic]of [['depositos','depositos'],['chapas','prestadores'],['servicos','atividades'],['tablets','tablets'],['contratacoes','contratacoes'],['pagamentos','financeiro']]){
    await page.evaluate(screen=>window.dispatchEvent(new CustomEvent('jetta:go',{detail:screen})),screen);

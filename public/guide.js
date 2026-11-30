@@ -138,56 +138,56 @@
   "topic": "tablets",
   "step": 1,
   "file": "tablets-1.png",
-  "caption": "Abra Novo tablet e dê um nome ao aparelho.",
+  "caption": "Na tela Tablets, abra Links de apontamento.",
   "external": false,
-  "width": 644,
-  "height": 519,
-  "focusX": 322,
-  "focusY": 171.390625
+  "width": 1200,
+  "height": 484,
+  "focusX": 958.78125,
+  "focusY": 178.59375
  },
  {
   "topic": "tablets",
   "step": 2,
   "file": "tablets-2.png",
-  "caption": "Selecione os depósitos autorizados para este aparelho.",
+  "caption": "Selecione o depósito, confira o centro de custo e clique em Gerar link.",
   "external": false,
   "width": 644,
-  "height": 519,
-  "focusX": 322,
-  "focusY": 283.0859375
+  "height": 312,
+  "focusX": 162,
+  "focusY": 151.515625
  },
  {
   "topic": "tablets",
   "step": 3,
   "file": "tablets-3.png",
-  "caption": "Clique em Cadastrar e gerar código. O código ativa o aparelho.",
+  "caption": "Copie o endereço gerado e salve-o no aparelho usado para apontamento.",
   "external": false,
   "width": 644,
-  "height": 519,
-  "focusX": 511.1640625,
-  "focusY": 450.5625
+  "height": 452,
+  "focusX": 91.7265625,
+  "focusY": 325.734375
  },
  {
   "topic": "tablets",
   "step": 4,
   "file": "tablets-4.png",
-  "caption": "Na tela do aparelho, informe o código recebido e clique em Autorizar tablet.",
+  "caption": "Digite os quatro primeiros dígitos do CPF e selecione Confirmar código.",
   "external": false,
   "width": 584,
-  "height": 525,
+  "height": 632,
   "focusX": 292,
-  "focusY": 355
+  "focusY": 191.5
  },
  {
   "topic": "tablets",
   "step": 5,
   "file": "tablets-5.png",
-  "caption": "O prestador informa os quatro primeiros dígitos do CPF e confirma o registro.",
+  "caption": "Gere um novo link para substituir o anterior ou revogue o acesso do depósito.",
   "external": false,
-  "width": 584,
-  "height": 656,
-  "focusX": 292,
-  "focusY": 387.5
+  "width": 644,
+  "height": 312,
+  "focusX": 105.171875,
+  "focusY": 247.3125
  },
  {
   "topic": "contratacoes",
@@ -315,8 +315,30 @@
   {id:'depositos',title:'Cadastrar depósito',short:'Depósitos',role:'Administrador autorizado',purpose:'Comece pela unidade onde o serviço será realizado. O depósito conecta prestadores, tablets e contratações ao centro de custo correto.',before:'Tenha o nome, o centro de custo e o endereço completo da unidade. Seu acesso precisa permitir a manutenção de depósitos.',path:'Cadastros / Depósitos',steps:[['Abra o cadastro','Acesse Cadastros → Depósitos e clique em Novo depósito.'],['Identifique a unidade','Preencha nome e centro de custo. Confira se a unidade já está cadastrada antes de criar outra.'],['Informe o endereço','Preencha CEP, rua, número, bairro, cidade e UF. Confira os dados retornados pela consulta de CEP.'],['Confira e salve','Revise os dados e clique em Cadastrar depósito. Para alterar depois, use Editar depósito.']],check:'Localize a unidade na lista e confira o centro de custo, o endereço e a situação ativa.',example:[['Nome','Depósito Exemplo'],['Centro de custo','CC-EXEMPLO'],['Cidade / UF','Campinas / SP'],['Situação','Ativo']],faqs:[['Por que o endereço é importante?','A cidade e a UF do depósito são utilizadas na identificação do local no recibo.'],['Não vejo a opção de cadastro.','Confira com o administrador se seu usuário tem permissão para manter depósitos.']],tip:'Use o mesmo depósito do exemplo nas próximas etapas.'},
   {id:'prestadores',title:'Cadastrar prestador',short:'Prestadores',role:'Gestor ou administrador autorizado',purpose:'Cadastre quem vai executar o serviço e vincule essa pessoa aos depósitos onde poderá ser contratada.',before:'Tenha nome completo, CPF ou CNPJ e pelo menos um depósito ativo disponível no seu acesso.',path:'Cadastros / Prestadores',steps:[['Busque antes de cadastrar','Pesquise pelo CPF ou CNPJ para verificar se já existe um cadastro. Se existir, selecione-o e confira os vínculos.'],['Abra Novo prestador','Informe nome completo, CPF ou CNPJ e, se disponível, telefone.'],['Vincule os depósitos','Marque os depósitos em que o prestador vai atuar. O cadastro inicial exige ao menos um depósito.'],['Salve e confira','Clique em Cadastrar prestador e verifique os dados e depósitos vinculados no painel de cadastro.']],check:'O prestador deve estar ativo e vinculado ao depósito que será usado na contratação.',example:[['Nome completo','Prestador Exemplo'],['Documento','Documento fictício para treinamento'],['Depósito vinculado','Depósito Exemplo'],['Situação','Ativo']],faqs:[['O documento já está cadastrado. E agora?','Localize o cadastro existente e ajuste os vínculos permitidos. Não crie um cadastro duplicado.'],['Por que não aparece na contratação?','Confira se está ativo e vinculado ao depósito selecionado. Verifique também o alcance do seu usuário.']],tip:'O vínculo é essencial: estar cadastrado não basta para aparecer em qualquer depósito.'},
   {id:'atividades',title:'Cadastrar tipo de atividade',short:'Tipos de atividade',role:'Administrador autorizado',purpose:'Organize o catálogo de serviços que poderão ser selecionados em uma contratação, como carga ou descarga.',before:'Defina um nome claro para o serviço e confira se já existe uma atividade equivalente.',path:'Cadastros / Tipos de atividade',steps:[['Consulte o catálogo','Acesse Cadastros → Tipos de atividade e pesquise o nome do serviço.'],['Crie a atividade','Clique em Nova atividade e informe o nome. A descrição é opcional e pode explicar quando utilizar o tipo.'],['Salve o cadastro','Clique em Criar atividade. Para ajustar um item existente, selecione-o e use Salvar alterações.'],['Confira a situação','Verifique se o item está ativo para permitir novas contratações.']],check:'Pesquise o nome salvo e confira a descrição e a situação no painel lateral.',example:[['Nome','Descarga'],['Descrição','Descarga de mercadorias no depósito'],['Situação','Ativo']],faqs:[['Tipo de atividade e contratação são a mesma coisa?','Não. O tipo identifica o serviço no catálogo. A contratação registra quem fará esse serviço, onde, quando e por qual valor.'],['O que acontece ao inativar?','O tipo deixa de estar disponível para novos lançamentos. O histórico existente é preservado.']],tip:'Prefira nomes consistentes para evitar tipos diferentes descrevendo o mesmo serviço.'},
-  {id:'tablets',title:'Cadastrar e ativar tablet',short:'Tablets',role:'Gestor ou administrador autorizado',purpose:'Autorize o aparelho usado pelos prestadores para registrar entrada e saída nos depósitos selecionados.',before:'Tenha o depósito cadastrado, o aparelho disponível e permissão para cadastrar tablets.',path:'Cadastros / Tablets',steps:[['Cadastre o aparelho','Acesse Tablets e abra Novo tablet. Informe um nome que ajude a identificar o aparelho.'],['Escolha os depósitos','Selecione os depósitos que esse tablet poderá atender e confira os centros de custo apresentados.'],['Gere o código de autorização','Clique em Cadastrar e gerar código. Use o código no aparelho que será autorizado.'],['Ative no aparelho','No tablet, abra a tela Autorizar este tablet, informe o código fornecido e confirme. Mantenha um perfil exclusivo, sem sessão administrativa.'],['Oriente o registro','Na tela Digite seu código, o prestador usa os quatro primeiros dígitos do CPF para registrar a entrada e, depois, a saída da contratação elegível.']],check:'Confira se o tablet aparece como Autorizado e se o aparelho mostra a tela Digite seu código.',example:[['Nome do tablet','Portaria — aparelho de exemplo'],['Depósito','Depósito Exemplo'],['Após ativação','Autorizado'],['Registro do prestador','Quatro primeiros dígitos do CPF']],faqs:[['O código do tablet é o mesmo do prestador?','Não. O código de autorização ativa o aparelho. Os quatro primeiros dígitos do CPF identificam o prestador no registro de entrada e saída.'],['Editei o cadastro do tablet. Preciso ativar de novo?','Sim. Salvar o cadastro invalida a autorização atual. Gere um novo código e ative novamente o aparelho.'],['O código de autorização expirou.','Gere um novo código na gestão de tablets e use-o no aparelho correto.']],tip:'Para este treinamento, simule a orientação ao prestador sem registrar uma operação real.'},
-  {id:'contratacoes',title:'Criar e acompanhar contratação',short:'Contratação',role:'Gestor ou administrador autorizado',purpose:'Reúna o prestador, o serviço, a unidade, os horários e o valor em um registro que acompanha a execução até a liberação financeira.',before:'Depósito, prestador vinculado e tipo de atividade devem estar ativos. Confira o gestor responsável e o valor combinado.',path:'Operação / Contratações',steps:[['Abra uma nova contratação','Acesse Operação → Contratações e abra o formulário de criação.'],['Selecione os envolvidos','Escolha o depósito, o tipo de atividade, o gestor responsável e um prestador da lista de busca.'],['Defina horários e valor','Preencha entrada e saída previstas e o valor combinado. Confira todos os dados antes de clicar em Criar contratação.'],['Acompanhe a execução','Abra o detalhe e consulte Entrada e saída. O prestador registra os horários no tablet usando os quatro primeiros dígitos do CPF.'],['Resolva pendências de horário','Se precisar lançar ou corrigir horários manualmente, use Horários e acompanhe a aprovação quando exigida. Solicitações pendentes impedem a liberação.'],['Confira e libere','Com entrada e saída registradas, confira os horários e o valor no Resumo. Clique em Conferir e liberar para pagamento e confirme a liberação.']],check:'A contratação liberada deve aparecer no financeiro. Após a liberação, horários, valor e cancelamento ficam bloqueados.',example:[['Prestador / depósito','Prestador Exemplo / Depósito Exemplo'],['Tipo de atividade','Descarga'],['Previsão ilustrativa','08h às 12h'],['Valor combinado ilustrativo','R$ 150,00']],faqs:[['Por que não consigo liberar?','Confira se há entrada e saída registradas e se existe alguma solicitação de horários aguardando aprovação.'],['Liberação significa pagamento?','Não. A liberação envia a contratação para o financeiro. A baixa exige a confirmação do pagamento com o recibo assinado.']],tip:'Antes de liberar, revise os horários e o valor. Essa conferência evita retrabalho no financeiro.'},
+  {
+   id:'tablets',
+   title:'Usar links de apontamento',
+   short:'Tablets',
+   role:'Gestor, coordenador ou administrador com acesso ao depósito',
+   purpose:'Use um link por depósito para registrar a entrada e a saída dos prestadores em um tablet, celular ou computador.',
+   before:'Confira se o depósito está ativo no portal e se o seu usuário tem acesso a ele.',
+   path:'Cadastros / Tablets',
+   steps:[
+    ['Abra Links de apontamento','Acesse Cadastros → Tablets e clique em Links de apontamento.'],
+    ['Escolha o depósito e gere o link','Selecione o depósito, confira o centro de custo ao lado do nome e clique em Gerar link. O endereço aceita apontamentos apenas desse depósito.'],
+    ['Copie e salve o endereço','Clique em Copiar link antes de fechar a janela. Salve o endereço como favorito ou atalho no aparelho usado para apontamento. Compartilhe-o com quem opera esse ponto.'],
+    ['Registre no teclado do CPF','Abra o endereço no aparelho. A tela Digite seu código aparece direto, sem login ou pareamento. O prestador digita os quatro primeiros dígitos do CPF e seleciona Confirmar código na entrada e na saída.'],
+    ['Substitua ou revogue o link','Em Links de apontamento, selecione o mesmo depósito. Gerar novo link invalida o endereço anterior na hora. Copie o novo e atualize os atalhos. Use Revogar link para encerrar o acesso sem gerar outro.']
+   ],
+   check:'No aparelho, o endereço abre a tela Digite seu código. Após o registro, a tela confirma Token aceito. Confira o horário em Operação → Contratações, na seção Entrada e saída.',
+   faqs:[
+    ['Posso usar o mesmo link em mais de um aparelho?','Sim. Abra o mesmo endereço no tablet, no celular ou no computador. Ele continua válido depois de reiniciar o aparelho ou trocar de navegador, enquanto estiver ativo.'],
+    ['Dois depósitos têm o mesmo centro de custo. Qual link devo usar?','Use o endereço do depósito da contratação. Cada depósito tem seu próprio link ativo, mesmo quando o centro de custo é compartilhado.'],
+    ['O endereço parou de funcionar. O que faço?','Peça o link atual ao gestor. Um endereço substituído ou revogado deixa de aceitar registros, inclusive em abas abertas. Os apontamentos já feitos ficam no histórico.'],
+    ['Como ativar um aparelho com código?','No fluxo de pareamento, abra Novo tablet, informe o nome e selecione os depósitos. Clique em Cadastrar e gerar código. No aparelho, abra Autorizar este tablet, digite o código e confirme. Use um perfil sem sessão administrativa.']
+   ]
+  },
+  {id:'contratacoes',title:'Criar e acompanhar contratação',short:'Contratação',role:'Gestor ou administrador autorizado',purpose:'Reúna o prestador, o serviço, a unidade, os horários e o valor em um registro que acompanha a execução até a liberação financeira.',before:'Depósito, prestador vinculado e tipo de atividade devem estar ativos. Confira o gestor responsável e o valor combinado.',path:'Operação / Contratações',steps:[['Abra uma nova contratação','Acesse Operação → Contratações e abra o formulário de criação.'],['Selecione os envolvidos','Escolha o depósito, o tipo de atividade, o gestor responsável e um prestador da lista de busca.'],['Defina horários e valor','Preencha entrada e saída previstas e o valor combinado. Confira todos os dados antes de clicar em Criar contratação.'],['Acompanhe a execução','Abra o detalhe e consulte Entrada e saída. O prestador abre o link de apontamento do depósito e usa os quatro primeiros dígitos do CPF para registrar os horários.'],['Resolva pendências de horário','Se precisar lançar ou corrigir horários manualmente, use Horários e acompanhe a aprovação quando exigida. Solicitações pendentes impedem a liberação.'],['Confira e libere','Com entrada e saída registradas, confira os horários e o valor no Resumo. Clique em Conferir e liberar para pagamento e confirme a liberação.']],check:'A contratação liberada deve aparecer no financeiro. Após a liberação, horários, valor e cancelamento ficam bloqueados.',example:[['Prestador / depósito','Prestador Exemplo / Depósito Exemplo'],['Tipo de atividade','Descarga'],['Previsão ilustrativa','08h às 12h'],['Valor combinado ilustrativo','R$ 150,00']],faqs:[['Por que não consigo liberar?','Confira se há entrada e saída registradas e se existe alguma solicitação de horários aguardando aprovação.'],['Liberação significa pagamento?','Não. A liberação envia a contratação para o financeiro. A baixa exige a confirmação do pagamento com o recibo assinado.']],tip:'Antes de liberar, revise os horários e o valor. Essa conferência evita retrabalho no financeiro.'},
   {id:'financeiro',title:'Do recibo à confirmação do pagamento',short:'Financeiro',role:'Financeiro ou administrador autorizado',purpose:'Acompanhe as contratações liberadas, emita o recibo e registre a baixa após o pagamento realizado fora do portal.',before:'A contratação deve ter sido conferida e liberada. Para concluir a baixa, tenha o recibo assinado e legível.',path:'Financeiro / Financeiro',steps:[['Localize a contratação liberada','Filtre por depósito, prestador, período ou número. Comece pela situação Aguardando pagamento.'],['Gere o recibo','Confira a contratação e o valor. Clique em Gerar recibo e imprima o documento. A situação passa para Recibo gerado; o valor continua pendente.'],['Realize o pagamento fora do portal','Siga o procedimento da empresa para pagar o prestador e colher a assinatura no recibo. O portal não realiza transferências bancárias.'],['Anexe o recibo assinado','Abra o detalhe da contratação e selecione o arquivo legível em PDF, PNG ou JPEG, com até 5 MiB.'],['Confirme e confira a baixa','Confirme o pagamento e verifique a situação Pago, o anexo e o histórico. O sistema utiliza a data de emissão original do recibo como data do pagamento.']],check:'Filtre pela situação Pago e abra o registro. Confira o recibo assinado, o valor e o histórico da confirmação.',example:[['Contratação ilustrativa','#EXEMPLO — Descarga'],['Valor ilustrativo','R$ 150,00'],['Antes da baixa','Recibo gerado'],['Após confirmar com anexo','Pago']],faqs:[['Gerar ou imprimir o recibo já dá baixa?','Não. A baixa acontece após anexar o recibo assinado e confirmar o pagamento.'],['Posso importar vários recibos assinados?','Sim. Use Importar recibos assinados para enviar um PDF. Confira cada identificação e assinatura na prévia antes de confirmar. A identificação automática não valida a assinatura.'],['Confirmei com o anexo errado.','Financeiro ou administrador autorizado pode substituir o anexo ou desfazer a baixa com motivo, preservando o histórico.'],['O gestor pode pagar pelo portal?','O gestor acompanha o financeiro dos depósitos autorizados. As operações financeiras são destinadas ao financeiro e ao administrador autorizado.']],tip:'Aguardando pagamento → Recibo gerado → Pago. Só a última situação representa baixa confirmada.'}
  ];
  const icon=(name)=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${{book:'<path d="M12 6v15M3 3h5a4 4 0 0 1 4 3 4 4 0 0 1 4-3h5v15h-5a4 4 0 0 0-4 3 4 4 0 0 0-4-3H3z"/>',search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',arrow:'<path d="M4 12h16m-6-6 6 6-6 6"/>',check:'<path d="m5 12 4 4L19 6"/>',help:'<circle cx="12" cy="12" r="9"/><path d="M9.2 9a3 3 0 0 1 5.6 1c0 2-2.8 2-2.8 4m0 3h.01"/>'}[name]||''}</svg>`;
@@ -340,11 +362,11 @@
 
  function topicFromHash(){const id=location.hash.split('/')[1];return topics.some(topic=>topic.id===id)?id:null;}
  function setTopic(id,focus=true){selected=topics.some(topic=>topic.id===id)?id:null;const url=new URL(location.href);url.hash='guia'+(selected?'/'+selected:'');history.replaceState(null,'',url);render(focus);}
- function nav(){return `<nav class="guide-index" aria-label="Tutoriais"><button data-overview class="guide-index-home">Visão geral</button>${topics.map((t,i)=>`<button data-topic="${t.id}" ${selected===t.id?'aria-current="page"':''}><span class="guide-number">${done.has(t.id)?icon('check'):String(i+1).padStart(2,'0')}</span><span>${t.short}<small>${i<3?'Preparar cadastros':i===3?'Preparar o aparelho':i===4?'Executar o serviço':'Registrar a baixa'}</small></span>${icon('arrow')}</button>`).join('')}<p class="guide-progress">${done.size} de 6 tutoriais lidos nesta visita</p></nav>`;}
+ function nav(){return `<nav class="guide-index" aria-label="Tutoriais"><button data-overview class="guide-index-home">Visão geral</button>${topics.map((t,i)=>`<button data-topic="${t.id}" ${selected===t.id?'aria-current="page"':''}><span class="guide-number">${done.has(t.id)?icon('check'):String(i+1).padStart(2,'0')}</span><span>${t.short}<small>${i<3?'Preparar cadastros':i===3?'Preparar o apontamento':i===4?'Executar o serviço':'Registrar a baixa'}</small></span>${icon('arrow')}</button>`).join('')}<p class="guide-progress">${done.size} de 6 tutoriais lidos nesta visita</p></nav>`;}
  function escapeText(value){return String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));}
  function screenshot(topic,index){const image=images.find(image=>image.topic===topic&&image.step===index+1);if(!image)return '';return '<figure class="guide-shot"><button type="button" class="guide-shot-open" data-guide-image="'+topic+'-'+(index+1)+'" aria-label="Ampliar captura do passo '+(index+1)+'"><img src="/guide-images/'+image.file+'" alt="'+escapeText(image.caption)+'" width="'+image.width+'" height="'+image.height+'" loading="'+(index?'lazy':'eager')+'" decoding="async"></button><figcaption>'+escapeText(image.caption)+'</figcaption><span class="guide-shot-hint">Clique na imagem para ampliar</span></figure>';}
  function article(t){return '<article class="guide-article"><header><p class="guide-location">'+t.path+'</p><h2 tabindex="-1" id="guideArticleTitle">'+t.title+'</h2><p class="guide-purpose">'+t.purpose+'</p><div class="guide-role">Quem faz: <strong>'+t.role+'</strong></div></header><div class="guide-before"><h3>Antes de começar</h3><p>'+t.before+'</p></div><div class="guide-lesson"><h3>Passo a passo</h3><p class="guide-shots-note">Telas reais do portal com dados de treinamento. Os destaques laranja mostram onde clicar ou preencher.</p><ol class="guide-steps">'+t.steps.map(([title,body],index)=>'<li><div class="guide-step-copy"><h4>'+title+'</h4><p>'+body+'</p></div>'+screenshot(t.id,index)+'</li>').join('')+'</ol><section class="guide-check"><h3>'+icon('check')+' Como saber se deu certo</h3><p>'+t.check+'</p></section><section class="guide-faq"><h3>Dúvidas comuns</h3>'+t.faqs.map(([q,a])=>'<details><summary>'+q+'</summary><p>'+a+'</p></details>').join('')+'</section></div><footer class="guide-article-footer"><button class="guide-secondary" data-done="'+t.id+'">'+icon('check')+(done.has(t.id)?'Marcar como não lido':'Marcar como lido')+'</button><button class="guide-primary" data-next>'+(topics.indexOf(t)===5?'Voltar à visão geral':'Próximo tutorial')+icon('arrow')+'</button></footer></article>';}
- function overview(){return `<div class="guide-overview"><div class="guide-intro"><h2>Do primeiro cadastro<br>ao pagamento.</h2><p>Entenda a sequência da operação e encontre a orientação certa para cada etapa.</p><button class="guide-primary" data-topic="depositos">Começar pelo depósito ${icon('arrow')}</button></div><div class="guide-overview-list">${topics.map((t,i)=>`<button data-topic="${t.id}"><span class="guide-number">${String(i+1).padStart(2,'0')}</span><span><strong>${t.title}</strong><small>${t.path}</small></span>${icon('arrow')}</button>`).join('')}</div><div class="guide-overview-note"><h3>Como as etapas se conectam</h3><p>Os cadastros preparam a operação. O tablet registra os horários da contratação. A conferência libera o serviço para o financeiro, que emite o recibo e registra a baixa.</p><p><strong>Importante:</strong> liberar a contratação e gerar o recibo ainda não confirmam o pagamento.</p></div></div>`;}
+ function overview(){return `<div class="guide-overview"><div class="guide-intro"><h2>Do primeiro cadastro<br>ao pagamento.</h2><p>Entenda a sequência da operação e encontre a orientação certa para cada etapa.</p><button class="guide-primary" data-topic="depositos">Começar pelo depósito ${icon('arrow')}</button></div><div class="guide-overview-list">${topics.map((t,i)=>`<button data-topic="${t.id}"><span class="guide-number">${String(i+1).padStart(2,'0')}</span><span><strong>${t.title}</strong><small>${t.path}</small></span>${icon('arrow')}</button>`).join('')}</div><div class="guide-overview-note"><h3>Como as etapas se conectam</h3><p>Os cadastros preparam a operação. O link de apontamento registra os horários da contratação. A conferência libera o serviço para o financeiro, que emite o recibo e registra a baixa.</p><p><strong>Importante:</strong> liberar a contratação e gerar o recibo ainda não confirmam o pagamento.</p></div></div>`;}
 
  function render(focus=false){
   if(!window.jettaAccount||root.hidden)return;cancelPrint();

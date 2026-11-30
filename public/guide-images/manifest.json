@@ -150,56 +150,56 @@
       "topic": "tablets",
       "step": 1,
       "file": "tablets-1.png",
-      "caption": "Abra Novo tablet e dê um nome ao aparelho.",
+      "caption": "Na tela Tablets, abra Links de apontamento.",
       "external": false,
-      "width": 644,
-      "height": 519,
-      "focusX": 322,
-      "focusY": 171.390625
+      "width": 1200,
+      "height": 484,
+      "focusX": 958.78125,
+      "focusY": 178.59375
     },
     {
       "topic": "tablets",
       "step": 2,
       "file": "tablets-2.png",
-      "caption": "Selecione os depósitos autorizados para este aparelho.",
+      "caption": "Selecione o depósito, confira o centro de custo e clique em Gerar link.",
       "external": false,
       "width": 644,
-      "height": 519,
-      "focusX": 322,
-      "focusY": 283.0859375
+      "height": 312,
+      "focusX": 162,
+      "focusY": 151.515625
     },
     {
       "topic": "tablets",
       "step": 3,
       "file": "tablets-3.png",
-      "caption": "Clique em Cadastrar e gerar código. O código ativa o aparelho.",
+      "caption": "Copie o endereço gerado e salve-o no aparelho usado para apontamento.",
       "external": false,
       "width": 644,
-      "height": 519,
-      "focusX": 511.1640625,
-      "focusY": 450.5625
+      "height": 452,
+      "focusX": 91.7265625,
+      "focusY": 325.734375
     },
     {
       "topic": "tablets",
       "step": 4,
       "file": "tablets-4.png",
-      "caption": "Na tela do aparelho, informe o código recebido e clique em Autorizar tablet.",
+      "caption": "Digite os quatro primeiros dígitos do CPF e selecione Confirmar código.",
       "external": false,
       "width": 584,
-      "height": 525,
+      "height": 632,
       "focusX": 292,
-      "focusY": 355
+      "focusY": 191.5
     },
     {
       "topic": "tablets",
       "step": 5,
       "file": "tablets-5.png",
-      "caption": "O prestador informa os quatro primeiros dígitos do CPF e confirma o registro.",
+      "caption": "Gere um novo link para substituir o anterior ou revogue o acesso do depósito.",
       "external": false,
-      "width": 584,
-      "height": 656,
-      "focusX": 292,
-      "focusY": 387.5
+      "width": 644,
+      "height": 312,
+      "focusX": 105.171875,
+      "focusY": 247.3125
     },
     {
       "topic": "contratacoes",
@@ -521,5 +521,17 @@
       "path": "/api/financeiro/contratacoes/1/pagamento",
       "method": "GET"
     }
-  ]
+  ],
+  "tabletLinksCapture": {
+    "created": "2026-11-30T17:53:13Z",
+    "source": "Portal real de /prestadores em Edge headless, com fixtures HTTP de treinamento e destaques laranja. Endereço ilustrativo .invalid.",
+    "sourceHashes": {
+      "public/index.html": "e45f269edad17435b4e730331c2d1101d8df272466211b0516c02be8181cd2f8",
+      "public/tablets.js": "3aa528d8e06ffafc409d864fb5b3cb3a1ab5b42c903b85d92936334be482b7e4",
+      "public/tablets.css": "5950271501b34df5631fdfbab357090eccb8d4edac7b10629f52fad997f14c30",
+      "public/tablet-pc05.html": "76fb748051145d69d695bfc6037567307cb4919b8b7161047ffca588a3f20314",
+      "public/tablet-pc05.js": "d537878b2f1cf8a1409d9199a15321f4c7bc752c2e5dbee7fbf682f978d0da44",
+      "public/tablet-pc05.css": "e1c62411e39257c4894a541e6e264eab45c4593c591be8fdfe06df3ce5417c13"
+    }
+  }
 }
