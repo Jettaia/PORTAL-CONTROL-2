@@ -1,0 +1,17 @@
+[Unit]
+Description=Portal Control at /prestadores
+Requires=docker.service jetta-chapa.service
+After=docker.service jetta-chapa.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/opt/jetta-chapa/prestadores
+ExecStartPre=/usr/bin/mountpoint -q /opt/jetta-chapa/data
+ExecStart=/usr/bin/docker compose -f compose.prestadores.yaml up -d --no-deps --pull never --wait --wait-timeout 90 api
+ExecStop=/usr/bin/docker compose -f compose.prestadores.yaml stop --timeout 30 api
+TimeoutStartSec=120
+TimeoutStopSec=45
+
+[Install]
+WantedBy=multi-user.target

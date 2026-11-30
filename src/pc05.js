@@ -31,8 +31,8 @@ const after=(value,now)=>value&&Date.parse(utc(value))>Date.parse(utc(now));
 const future=(now,minutes)=>new Date(Date.parse(utc(now))+minutes*60000).toISOString();
 async function time(db){return (await db.query("SELECT CONVERT(varchar(23),SYSUTCDATETIME(),126) AgoraUtc,CONVERT(varchar(19),CAST(SYSUTCDATETIME() AT TIME ZONE 'UTC' AT TIME ZONE 'E. South America Standard Time' AS datetime2(0)),126) AgoraLocal"))[0];}
 const issuerActive=alias=>`EXISTS(SELECT 1 FROM Seguranca.Usuario u WITH(HOLDLOCK) WHERE u.UsuarioId=${alias}.EmissorId AND u.Ativo=1 AND ((${roleSql('u.UsuarioId','ADMIN')} AND u.Perfil='ADMIN') OR (${roleSql('u.UsuarioId','GESTOR')} OR ${roleSql('u.UsuarioId','COORDENADOR')})))`;
-const issuerDepotScope=(issuer,alias='c')=>`EXISTS(SELECT 1 FROM Seguranca.Usuario u WITH(HOLDLOCK) WHERE u.UsuarioId=${id(issuer)} AND u.Ativo=1 AND ((${roleSql('u.UsuarioId','ADMIN')} AND u.Perfil='ADMIN') OR ((${roleSql('u.UsuarioId','GESTOR')} OR ${roleSql('u.UsuarioId','COORDENADOR')}) AND EXISTS(SELECT 1 FROM Seguranca.UsuarioDeposito ud WITH(HOLDLOCK) WHERE ud.UsuarioId=${id(issuer)} AND ud.DepositoId=${alias}.DepositoId AND ud.RevogadoEmUtc IS NULL))))`;
-async function audit(db,actor,entityId,action,details={}){await db.query(`INSERT Seguranca.Auditoria(Entidade,EntidadeId,Acao,AtorUsuarioId,DetalhesJson) VALUES(N'TabletPC05',${id(entityId)},${s('PC05_'+action,40)},${id(actor)},${s(JSON.stringify(details),'max')})`);}
+const issuerDepotScope=(issuerSql,alias='c')=>`EXISTS(SELECT 1 FROM Seguranca.Usuario u WITH(HOLDLOCK) WHERE u.UsuarioId=${issuerSql} AND u.Ativo=1 AND ((${roleSql('u.UsuarioId','ADMIN')} AND u.Perfil='ADMIN') OR ((${roleSql('u.UsuarioId','GESTOR')} OR ${roleSql('u.UsuarioId','COORDENADOR')}) AND EXISTS(SELECT 1 FROM Seguranca.UsuarioDeposito ud WITH(HOLDLOCK) WHERE ud.UsuarioId=${issuerSql} AND ud.DepositoId=${alias}.DepositoId AND ud.RevogadoEmUtc IS NULL))))`;
+async function audit(db,actor,entityId,action,details={},entity='TabletPC05'){await db.query(`INSERT Seguranca.Auditoria(Entidade,EntidadeId,Acao,AtorUsuarioId,DetalhesJson) VALUES(N'${entity}',${id(entityId)},${s('PC05_'+action,40)},${id(actor)},${s(JSON.stringify(details),'max')})`);}
 async function tabletTx(cfg,fn){return withDb(cfg,async db=>{
  await db.query('SET NOCOUNT ON;SET XACT_ABORT ON;SET LOCK_TIMEOUT 5000;SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;');await db.beginTransaction();
  try{const lock=(await db.query("DECLARE @r int;EXEC @r=sys.sp_getapplock @Resource='JettaControl.PC04',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000;SELECT @r R;"))[0];if(!lock||!Number.isInteger(Number(lock.R))||Number(lock.R)<0)fail('OPERACAO_OCUPADA',409);const result=await fn(db,await time(db));await db.commit();return result;}catch(e){try{await db.rollback();}catch{}throw e;}
@@ -109,6 +109,59 @@ export async function deleteTablet(cfg,actor,session,tabletId,body){keys(body,[]
  await db.query(`UPDATE Operacao.TabletPC05 SET ExcluidoEmUtc=SYSUTCDATETIME(),RevogadoEmUtc=COALESCE(RevogadoEmUtc,SYSUTCDATETIME()),SessaoHash=NULL,PareamentoHash=NULL WHERE TabletId=${id(tabletId)} AND ExcluidoEmUtc IS NULL`);
  await audit(db,actor,tabletId,'EXCLUIR',{revogadoNaExclusao:!row.RevogadoEmUtc});return {ok:true};
 });}
+const linkEntity='LinkApontamentoPC05';
+
+export function listDepotLinks(cfg,actor){
+ return transaction(cfg,actor,null,false,async(db,user)=>{
+  if(!user.operational)fail('PERMISSAO_NEGADA',403);
+  const depositos=await db.query(`SELECT f.DepositoId,f.Nome,f.CentroCusto,
+   CASE WHEN l.ChaveHash IS NOT NULL THEN 1 ELSE 0 END LinkEmitido,
+   CASE WHEN l.ChaveHash IS NOT NULL AND ${issuerDepotScope('l.EmissorId','f')} THEN 1 ELSE 0 END LinkAtivo
+   FROM Cadastro.Deposito f LEFT JOIN Operacao.LinkApontamentoPC05 l ON l.DepositoId=f.DepositoId
+   WHERE f.Ativo=1 AND ${depotScope(actor,user)} ORDER BY f.Nome`);
+  return {depositos:depositos.map(row=>({...row,LinkEmitido:Number(row.LinkEmitido)===1,LinkAtivo:Number(row.LinkAtivo)===1}))};
+ });
+}
+
+export function changeDepotLink(cfg,actor,session,depotId,body,generate){
+ keys(body,[]);
+ const depot=id(depotId);
+ return transaction(cfg,actor,session,true,async(db,user)=>{
+  await checkDepot(db,actor,user,depot);
+  if(!generate){
+   const changed=await db.query(`UPDATE Operacao.LinkApontamentoPC05 SET ChaveHash=NULL,Falhas=0,JanelaFalhasEmUtc=NULL
+    OUTPUT inserted.DepositoId WHERE DepositoId=${depot} AND ChaveHash IS NOT NULL`);
+   if(changed.length)await audit(db,actor,depot,'LINK_REVOGAR',{},linkEntity);
+   return {ok:true};
+  }
+  const raw=newToken(),digest=hashToken(raw);
+  await db.query(`UPDATE Operacao.LinkApontamentoPC05 SET EmissorId=${id(actor)},ChaveHash='${digest}',Falhas=0,JanelaFalhasEmUtc=NULL WHERE DepositoId=${depot};
+   IF @@ROWCOUNT=0 INSERT Operacao.LinkApontamentoPC05(DepositoId,EmissorId,ChaveHash) VALUES(${depot},${id(actor)},'${digest}');`);
+  await audit(db,actor,depot,'LINK_GERAR',{},linkEntity);
+  return {ok:true,link:`${cfg.production?'/prestadores':cfg.basePath||''}/tablet-pc05.html#chave=${raw}`};
+ });
+}
+
+async function authorizedDepotLink(db,raw,forUpdate){
+ const row=(await db.query(`SELECT l.DepositoId,l.EmissorId,
+  CASE WHEN l.JanelaFalhasEmUtc>DATEADD(second,-60,SYSUTCDATETIME()) THEN l.Falhas ELSE 0 END Falhas
+  FROM Operacao.LinkApontamentoPC05 l ${forUpdate?'WITH(UPDLOCK,HOLDLOCK)':''}
+  JOIN Cadastro.Deposito f ON f.DepositoId=l.DepositoId AND f.Ativo=1
+  WHERE l.ChaveHash='${hashToken(raw)}' AND ${issuerDepotScope('l.EmissorId','l')}`))[0];
+ if(!row)fail('LINK_APONTAMENTO_INVALIDO',401);
+ return row;
+}
+
+export function statusDepotLink(cfg,raw){
+ if(!strong(raw))fail('LINK_APONTAMENTO_INVALIDO',401);
+ return withDb(cfg,async db=>{await authorizedDepotLink(db,raw,false);return {ok:true};});
+}
+
+export function consumeDepotLink(cfg,raw,body){
+ if(!strong(raw))fail('LINK_APONTAMENTO_INVALIDO',401);
+ return consumePoint(cfg,raw,body,true);
+}
+
 export async function activate(cfg,body){keys(body,['pareamento']);const pairingHash=pairingVerifier(cfg,body.pareamento);return tabletTx(cfg,async(db,now)=>{
  const r=(await db.query(`SELECT t.TabletId,t.DepositoId,t.EmissorId,t.Falhas,${dates} FROM Operacao.TabletPC05 t WITH(UPDLOCK,HOLDLOCK) WHERE t.ExcluidoEmUtc IS NULL AND t.PareamentoHash='${pairingHash}' AND ${issuerActive('t')} AND ${activeLink()}`))[0];
  if(!r||!r.DepositoId||r.RevogadoEmUtc||r.AtivadoEmUtc||!after(r.PareamentoExpiraEmUtc,now.AgoraUtc)||(r.ExpiraEmUtc!==null&&!after(r.ExpiraEmUtc,now.AgoraUtc)))fail('AUTORIZACAO_TABLET_INVALIDA',401);
@@ -116,21 +169,37 @@ export async function activate(cfg,body){keys(body,['pareamento']);const pairing
 });}
 export async function status(cfg,raw){return tabletTx(cfg,async(db,now)=>{await authorizedTablet(db,raw,now);return {ok:true};});}
 
-export async function consume(cfg,raw,body){
+export function consume(cfg,raw,body){
+ return consumePoint(cfg,raw,body,false);
+}
+
+async function consumePoint(cfg,raw,body,byDepotLink){
  keys(body,['codigo','requisicaoId']);
  if(body.requisicaoId!==undefined&&(typeof body.requisicaoId!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.requisicaoId)))fail('CAMPOS_INVALIDOS');
  return tabletTx(cfg,async(db,now)=>{
-  const t=await authorizedTablet(db,raw,now),accepted={ok:true,mensagem:'Token aceito'};
-  const deny=async()=>{await db.query(`UPDATE Operacao.TabletPC05 SET Falhas=Falhas+1 WHERE TabletId=${id(t.TabletId)}`);return {erro:Number(t.Falhas)>=4?'TABLET_BLOQUEADO':'TOKEN_INVALIDO',status:Number(t.Falhas)>=4?401:409};};
+  const t=byDepotLink?await authorizedDepotLink(db,raw,true):await authorizedTablet(db,raw,now);
+  const entity=byDepotLink?linkEntity:'TabletPC05',pointId=id(byDepotLink?t.DepositoId:t.TabletId);
+  const pointScope=byDepotLink?`c.DepositoId=${pointId}`:linkedContract(pointId);
+  const accepted={ok:true,mensagem:'Token aceito'},failures=Number(t.Falhas);
+  if(byDepotLink&&failures>=10)fail('TENTATIVAS_EXCEDIDAS',429);
+  const deny=async()=>{
+   if(byDepotLink){
+    await db.query(`UPDATE Operacao.LinkApontamentoPC05 SET Falhas=${failures+1}${failures===0?',JanelaFalhasEmUtc=SYSUTCDATETIME()':''} WHERE DepositoId=${pointId}`);
+    return failures===9?{erro:'TENTATIVAS_EXCEDIDAS',status:429}:{erro:'TOKEN_INVALIDO',status:409};
+   }
+   await db.query(`UPDATE Operacao.TabletPC05 SET Falhas=Falhas+1 WHERE TabletId=${pointId}`);
+   return failures>=4?{erro:'TABLET_BLOQUEADO',status:401}:{erro:'TOKEN_INVALIDO',status:409};
+  };
   if(typeof body.codigo!=='string'||!/^\d{4}$/.test(body.codigo))return deny();
   const codigoHash=hash(cfg,body.codigo);
-  // Replays are scoped to the authorized device and cannot become an exit.
+  const auditPoint=()=>audit(db,t.EmissorId,pointId,'APONTAR',{codigoHash,requisicaoId:body.requisicaoId},entity);
+  // Replays are scoped to the point and cannot become an exit.
   if(body.requisicaoId){
-   const previous=(await db.query(`SELECT TOP(1) JSON_VALUE(a.DetalhesJson,'$.codigoHash') CodigoHash FROM Seguranca.Auditoria a WITH(HOLDLOCK) WHERE a.Entidade=N'TabletPC05' AND a.EntidadeId=${id(t.TabletId)} AND a.Acao=N'PC05_APONTAR' AND JSON_VALUE(a.DetalhesJson,'$.requisicaoId')=${s(body.requisicaoId,36)}`))[0];
+   const previous=(await db.query(`SELECT TOP(1) JSON_VALUE(a.DetalhesJson,'$.codigoHash') CodigoHash FROM Seguranca.Auditoria a WITH(HOLDLOCK) WHERE a.Entidade=N'${entity}' AND a.EntidadeId=${pointId} AND a.Acao=N'PC05_APONTAR' AND JSON_VALUE(a.DetalhesJson,'$.requisicaoId')=${s(body.requisicaoId,36)}`))[0];
    if(previous)return previous.CodigoHash===codigoHash?accepted:deny();
   }
   const day=now.AgoraLocal.slice(0,10),local=s(now.AgoraLocal,30);
-  const matches=await db.query(`SELECT TOP(2) c.ContratacaoId,c.DepositoId,c.Status,c.PagoEmUtc,c.Versao,c.LiberacaoBloqueada,CONVERT(varchar(10),c.DataServico,23) DataServico,CONVERT(varchar(19),c.EntradaReal,126) EntradaReal,CONVERT(varchar(19),c.SaidaReal,126) SaidaReal FROM Operacao.Contratacao c WITH(UPDLOCK,HOLDLOCK) JOIN Cadastro.Prestador p ON p.PrestadorId=c.PrestadorId WHERE LEFT(REPLACE(REPLACE(REPLACE(p.CPF,'.',''),'-',''),' ',''),4)=${s(body.codigo,4)} AND LEN(REPLACE(REPLACE(REPLACE(p.CPF,'.',''),'-',''),' ',''))=11 AND c.Status='ABERTA' AND c.PagoEmUtc IS NULL AND c.LiberacaoBloqueada=0 AND c.SaidaReal IS NULL AND ((c.EntradaReal IS NULL AND c.DataServico=${s(day,10)}) OR (c.EntradaReal IS NOT NULL AND c.DataServico BETWEEN DATEADD(day,-1,CONVERT(date,${s(day,10)})) AND CONVERT(date,${s(day,10)}) AND c.EntradaReal<=CONVERT(datetime2(0),${local},126))) AND ${linkedContract(t.TabletId)} AND ${issuerDepotScope(t.EmissorId)} AND NOT EXISTS(SELECT 1 FROM Operacao.ContratacaoHorarioSolicitacao hs WITH(HOLDLOCK) WHERE hs.ContratacaoId=c.ContratacaoId AND hs.Status='PENDENTE') ORDER BY c.ContratacaoId`);
+  const matches=await db.query(`SELECT TOP(2) c.ContratacaoId,c.DepositoId,c.Status,c.PagoEmUtc,c.Versao,c.LiberacaoBloqueada,CONVERT(varchar(10),c.DataServico,23) DataServico,CONVERT(varchar(19),c.EntradaReal,126) EntradaReal,CONVERT(varchar(19),c.SaidaReal,126) SaidaReal FROM Operacao.Contratacao c WITH(UPDLOCK,HOLDLOCK) JOIN Cadastro.Prestador p ON p.PrestadorId=c.PrestadorId WHERE LEFT(REPLACE(REPLACE(REPLACE(p.CPF,'.',''),'-',''),' ',''),4)=${s(body.codigo,4)} AND LEN(REPLACE(REPLACE(REPLACE(p.CPF,'.',''),'-',''),' ',''))=11 AND c.Status='ABERTA' AND c.PagoEmUtc IS NULL AND c.LiberacaoBloqueada=0 AND c.SaidaReal IS NULL AND ((c.EntradaReal IS NULL AND c.DataServico=${s(day,10)}) OR (c.EntradaReal IS NOT NULL AND c.DataServico BETWEEN DATEADD(day,-1,CONVERT(date,${s(day,10)})) AND CONVERT(date,${s(day,10)}) AND c.EntradaReal<=CONVERT(datetime2(0),${local},126))) AND ${pointScope} AND ${issuerDepotScope(id(t.EmissorId))} AND NOT EXISTS(SELECT 1 FROM Operacao.ContratacaoHorarioSolicitacao hs WITH(HOLDLOCK) WHERE hs.ContratacaoId=c.ContratacaoId AND hs.Status='PENDENTE') ORDER BY c.ContratacaoId`);
   // A shared prefix never chooses a person arbitrarily or creates another code.
   if(matches.length!==1)return deny();const r=matches[0];open(r);
   if(r.SaidaReal)return deny();
@@ -138,10 +207,10 @@ export async function consume(cfg,raw,body){
   const next=new Date(r.DataServico+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);
   if(entry?day!==r.DataServico:now.AgoraLocal<r.EntradaReal||day>next.toISOString().slice(0,10))fail('HORARIO_FORA_DO_SERVICO',409);
   // A rapid second submission (including from another tablet) confirms the entry.
-  if(!entry&&Date.parse(utc(now.AgoraLocal))-Date.parse(utc(r.EntradaReal))<10000){if(body.requisicaoId)await audit(db,t.EmissorId,t.TabletId,'APONTAR',{codigoHash,requisicaoId:body.requisicaoId});return accepted;}
+  if(!entry&&Date.parse(utc(now.AgoraLocal))-Date.parse(utc(r.EntradaReal))<10000){if(body.requisicaoId)await auditPoint();return accepted;}
   await db.query(`UPDATE Operacao.Contratacao SET ${field}Real=CONVERT(datetime2(0),${local},126),${field}Origem='TOKEN',Versao=Versao+1 WHERE ContratacaoId=${id(r.ContratacaoId)}`);
-  await event(db,t.EmissorId,r.ContratacaoId,'TOKEN_USAR',{tipo,identificacao:'CPF_FIXO',codigoHash,requisicaoId:body.requisicaoId||null,tabletId:String(t.TabletId),habilitadoPor:String(t.EmissorId),instanteUtc:utc(now.AgoraUtc),horarioLocal:now.AgoraLocal});
-  if(body.requisicaoId)await audit(db,t.EmissorId,t.TabletId,'APONTAR',{codigoHash,requisicaoId:body.requisicaoId});
+  await event(db,t.EmissorId,r.ContratacaoId,'TOKEN_USAR',{tipo,identificacao:'CPF_FIXO',codigoHash,requisicaoId:body.requisicaoId||null,...(byDepotLink?{depositoId:pointId}:{tabletId:pointId}),habilitadoPor:String(t.EmissorId),instanteUtc:utc(now.AgoraUtc),horarioLocal:now.AgoraLocal});
+  if(body.requisicaoId)await auditPoint();
   return accepted;
  });
 }

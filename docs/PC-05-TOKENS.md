@@ -92,3 +92,12 @@ Comandos desta rodada:
 Não foi iniciado runtime persistente, instalado banco nem alterado dado operacional. Servidores de teste foram efêmeros e com dados controlados. A concessão global ADM específica do PC-05 não foi exercitada com autenticação real nesta rodada; não generalizar os testes do gestor para homologação de todas as personas SQL.
 
 Condição de retomada do aceite integrado: SQL Server local isolado e execução do teste descartável com `PC05_SQL_TESTS=YES` e `PC05_SQL_SERVER=localhost` ou instância local explícita. Necessário demonstrar autenticação/escopos reais, persistência/releitura, constraints, expiração e consumo concorrente único no banco. Integração de limite/exceções continua em PC-06, fora deste QA. LAD continua indisponível conforme diagnóstico já registrado, sem aprovação presumida.
+
+
+## Links de apontamento por depósito
+
+Em **Tablets > Links de apontamento**, selecione o depósito e use **Gerar link**. O centro de custo aparece ao lado do depósito. Copie o endereço após a emissão e salve-o nos aparelhos usados para apontamento. O endereço abre o teclado de CPF sem pareamento ou sessão administrativa. O link só aceita contratações do depósito selecionado.
+
+**Gerar novo link** substitui o anterior. **Revogar link** interrompe o acesso sem emitir outra chave. O histórico de apontamentos é preservado. O endereço é exibido após a emissão. A listagem apresenta o estado, e o banco guarda o hash da chave.
+
+Para publicar a aplicação em uma instalação existente, aplicar primeiro a migração aditiva [47-pc05-depot-links.sql](../pilot-local/sql/47-pc05-depot-links.sql) em transação no banco identificado da instalação, pelo procedimento autorizado do ambiente. A migração está no manifesto para bancos novos. Ao restaurar um backup, revogar as chaves restauradas antes de reabrir a operação para evitar reativar endereços substituídos depois do backup.

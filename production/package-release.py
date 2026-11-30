@@ -5,7 +5,7 @@ root=Path(__file__).resolve().parent.parent
 source=set(p for p in subprocess.check_output(['git','ls-files'],cwd=root,text=True).splitlines()
            if p.startswith(('src/','public/','pilot-local/')) or p in ('package.json','package-lock.json'))
 for p in (root/'production').iterdir():
-    if p.is_file() and (p.suffix in ('.mjs','.sh','.yaml','.service','.timer','.py') or p.name=='Dockerfile'):
+    if p.is_file() and (p.suffix in ('.mjs','.sh','.yaml','.service','.timer','.py') or p.name in ('Dockerfile','Dockerfile.prestadores','tablet-migration.html')):
         source.add(p.relative_to(root).as_posix())
 private=root/'secrets/chapa-production'
 archive=private/'release.tar.gz'

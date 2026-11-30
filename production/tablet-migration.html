@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Migrar tablet</title>
+<main>
+  <h1>Migrar tablet</h1>
+  <p id="status" role="status">Verificando a autorização deste tablet…</p>
+  <p><a href="/chapa/tablet-pc05.html?voltar=1">Voltar ao endereço antigo</a></p>
+</main>
+<script>
+(async () => {
+  const status = document.getElementById('status');
+  const tablet = '/prestadores/tablet-pc05.html';
+  const destinationStatus = '/prestadores/api/pc05/tablet/status';
+  const migration = '/chapa/api/pc05/tablet/migrar-endereco';
+  const pilot = new URLSearchParams(location.search).get('piloto');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  const options = {credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal: controller.signal};
+  try {
+    const current = await fetch(destinationStatus, options);
+    if (current.ok) return location.replace(tablet);
+    if (current.status !== 401) throw Error();
+    const headers = {'X-Jetta-Request': 'web'};
+    if (pilot) headers['X-Jetta-Tablet-Pilot'] = pilot;
+    const transfer = await fetch(migration, {...options, method: 'POST', headers});
+    if (transfer.status === 401) {
+      status.textContent = 'A sessão anterior não está disponível neste navegador. Abra o link no navegador já pareado.';
+      return;
+    }
+    if (!transfer.ok || !(await fetch(destinationStatus, options)).ok) throw Error();
+    location.replace(tablet);
+  } catch {
+    status.textContent = 'Não foi possível migrar este tablet. Volte ao endereço antigo para continuar.';
+  } finally {
+    clearTimeout(timer);
+  }
+})();
+</script>
+</html>

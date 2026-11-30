@@ -3,7 +3,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import express from 'express';
+import {chromium} from 'playwright';
+import {buildAssets} from '../production/build-assets.mjs';
 import {connectPilot,installSchema} from '../pilot-local/database.mjs';
+import {invalidateRecoveredAccess} from '../pilot-local/recovered-access.mjs';
 import {seedCatalog} from '../pilot-local/seed-catalog.mjs';
 import {completeSetup} from '../pilot-local/app.mjs';
 import {createApp} from '../src/server.js';
@@ -18,11 +24,12 @@ test('tablet multidepósito: persistência, escopo completo e consumo em todos o
  const database='JETTA_CONTROL_B3_TEST_'+crypto.randomBytes(6).toString('hex');
  assert.match(database,/^JETTA_CONTROL_B3_TEST_[a-f0-9]{12}$/);
  const cfg={server:sqlServer,database,host:'127.0.0.1',port:0,driver:'ODBC Driver 18 for SQL Server',trust:true,token:crypto.randomBytes(32).toString('hex'),mfaRequired:false,pc01:true,pc02:true,pc03:true,pc04:true,pc05:true,pc08:true,pc10:true,pc11:true};
- const master=await connectPilot('master',sqlServer);let db,server;
+ const master=await connectPilot('master',sqlServer);let db,server,assets;
  const closeServer=async()=>{if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));server=null;}};
  try{
   await master.query(`CREATE DATABASE [${database}]`);db=await connectPilot(database,sqlServer);
-  await installSchema(db,crypto.randomBytes(32).toString('hex'),{test:true});await seedCatalog(db);
+  const instance=crypto.randomBytes(32).toString('hex');
+  await installSchema(db,instance,{test:true});await seedCatalog(db);
   const email='admin@example.test',password='SyntheticOnly!Pass123',setupToken=crypto.randomBytes(32).toString('hex');
   await db.query(`INSERT Seguranca.PilotoInicializacao(Id,TokenHash,AdminEmail,AdminNome) VALUES(1,'${hashToken(setupToken)}','${email}',N'Admin sintético')`);
   await completeSetup(cfg,{token:setupToken,password});
@@ -34,11 +41,18 @@ test('tablet multidepósito: persistência, escopo completo e consumo em todos o
   };
   await migrate();await migrate();
   assert.equal((await db.query(`SELECT Nome,DepositoId FROM Operacao.TabletPC05 WHERE TabletId=${legacy}`))[0].DepositoId,null);
-  const start=async()=>{server=createApp(cfg).listen(cfg.port,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));cfg.port=server.address().port;};
+  assets=fs.mkdtempSync(path.join(os.tmpdir(),'prestadores-links-'));
+  buildAssets(assets,'/prestadores');
+  const prefix='/prestadores',prefixedCfg={...cfg,basePath:prefix,publicRoot:assets};
+  const start=async()=>{
+   const app=express();app.use(prefix,createApp(prefixedCfg));app.use(createApp(cfg));
+   server=app.listen(cfg.port,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
+   cfg.port=prefixedCfg.port=server.address().port;
+  };
   await start();const origin=`http://127.0.0.1:${cfg.port}`;
-  const request=async(path,cookie,body)=>{
+  const request=async(path,cookie,body,headers={})=>{
    // A fresh connection also exercises reopening the server without reusing a dead keep-alive socket.
-   const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{Origin:origin,Connection:'close','x-jetta-request':'web','Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+   const r=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{Origin:origin,Connection:'close','x-jetta-request':'web','Content-Type':'application/json',...(cookie?{Cookie:cookie}:{}),...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});
    return {status:r.status,data:await r.json(),cookie:r.headers.get('set-cookie')?.split(';')[0],setCookie:r.headers.get('set-cookie')};
   };
   const expect=async(path,cookie,body,status=200)=>{const r=await request(path,cookie,body);assert.equal(r.status,status,path+': '+JSON.stringify(r.data));return r.data;};
@@ -102,8 +116,126 @@ test('tablet multidepósito: persistência, escopo completo e consumo em todos o
   const snapshot=async()=>JSON.stringify({tablets:Array.from(await db.query('SELECT * FROM Operacao.TabletPC05 ORDER BY TabletId')),links:Array.from(await db.query('SELECT * FROM Operacao.TabletPC05Deposito ORDER BY TabletId,DepositoId'))},(_k,v)=>typeof v==='bigint'?String(v):v),beforeMigration=await snapshot();
   await db.beginTransaction();try{for(let i=0;i<2;i++)for(const batch of sql.split(/^\s*GO\s*$/im).filter(s=>s.trim()))await db.query(batch);await db.commit();}catch(e){await db.rollback();throw e;}
   assert.equal(await snapshot(),beforeMigration);
+
+  await t.test('link por depósito abre sem cookies, isola apontamentos e invalida a chave anterior',async()=>{
+   const links=prefix+'/api/pc05/links-apontamento',point=prefix+'/api/pc05/apontamento';
+   const generate=depot=>links+'/'+depot+'/gerar';
+   const revoke=depot=>links+'/'+depot+'/revogar';
+   const key=link=>new URLSearchParams(new URL(link,origin).hash.slice(1)).get('chave');
+   const use=(link,body,route=body===undefined?point+'/status':point)=>request(route,null,body,{Authorization:'Bearer '+key(link)});
+
+   await db.query("UPDATE Cadastro.Deposito SET CentroCusto='CC-A' WHERE DepositoId="+bId);
+   await expect(generate(aId),null,{},401);
+   await expect(generate(aId),finance,{},403);
+   await expect(generate(aId),b,{},404);
+   const first=(await expect(generate(aId),a,{})).link;
+   assert.match(first,/^\/prestadores\/tablet-pc05\.html#chave=[a-f0-9]{64}$/);
+   assert.deepEqual((await expect(links,b)).depositos.map(d=>Number(d.DepositoId)),[bId]);
+   const listed=await expect(links,a);
+   assert.equal(Number(listed.depositos[0].DepositoId),aId);
+   assert.equal(listed.depositos[0].CentroCusto,'CC-A');
+   assert.equal(listed.depositos[0].LinkAtivo,true);
+   assert.equal(JSON.stringify(listed).includes(key(first)),false);
+   await expect(revoke(aId),b,{},404);
+   assert.equal((await request(point+'/status')).status,401);
+   assert.equal((await use(first,undefined,prefix+'/api/auth/me')).status,401);
+   assert.equal((await db.query('SELECT ChaveHash FROM Operacao.LinkApontamentoPC05 WHERE DepositoId='+aId))[0].ChaveHash,hashToken(key(first)));
+   const status=await use(first);
+   assert.equal(status.status,200);assert.deepEqual(status.data,{ok:true});assert.equal(status.setCookie,null);
+   assert.equal((await use(first,{codigo:inactive.code.codigo})).status,409);
+   assert.equal((await db.query('SELECT EntradaReal FROM Operacao.Contratacao WHERE ContratacaoId='+inactive.contract.ContratacaoId))[0].EntradaReal,null);
+
+   const secondContract=await issueFor(aId,actors.gestorA,'55566677788');
+   const nextContract=await issueFor(aId,actors.gestorA,'66677788899');
+   await db.query("CREATE TRIGGER Seguranca.DepotLinkTestFail ON Seguranca.Auditoria AFTER INSERT AS BEGIN IF EXISTS(SELECT 1 FROM inserted WHERE Acao=N'PC05_LINK_GERAR') THROW 55998,N'Falha sintetica de auditoria',1;END");
+   try{await expect(generate(aId),a,{},503);}
+   finally{await db.query('DROP TRIGGER Seguranca.DepotLinkTestFail');}
+   assert.equal((await use(first)).status,200);
+   const browser=await chromium.launch({channel:process.platform==='win32'?'msedge':undefined,headless:true});
+   try{
+    const desktop=await browser.newContext({viewport:{width:1440,height:900}});
+    const mobile=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+    const openClock=async(context,link)=>{
+     const page=await context.newPage();page.setDefaultTimeout(8000);
+     await page.goto(origin+link);
+     await page.locator('#operation').waitFor({state:'visible'});
+     assert.equal(await page.locator('#pairForm').isVisible(),false);
+     assert.deepEqual(await context.cookies(),[]);
+     return page;
+    };
+    const oldPage=await openClock(desktop,first);
+    const offline=await desktop.newPage();
+    await offline.route('**/apontamento/status',route=>route.abort(),{times:1});
+    await offline.goto(origin+first);
+    await offline.getByRole('button',{name:'Tentar novamente'}).click();
+    await offline.locator('#operation').waitFor({state:'visible'});
+    assert.equal(await offline.locator('#pairForm').isVisible(),false);
+    await offline.close();
+    await oldPage.reload();await oldPage.locator('#operation').waitFor({state:'visible'});
+    const client=await openClock(mobile,first);
+    await client.locator('#code').fill(secondContract.code.codigo);
+    await client.locator('#submit').click();
+    await client.getByText('Token aceito',{exact:true}).waitFor();
+
+    const manager=await browser.newContext({viewport:{width:390,height:844}});
+    await manager.addCookies([{name:a.split('=')[0],value:a.split('=')[1],url:origin}]);
+    const dashboard=await manager.newPage();dashboard.setDefaultTimeout(8000);
+    await dashboard.goto(origin+prefix+'/#tablets');
+    await dashboard.getByRole('button',{name:'Links de apontamento',exact:true}).click();
+    const managerDialog=dashboard.getByRole('dialog',{name:'Links de apontamento'});
+    await managerDialog.getByLabel('Depósito',{exact:true}).selectOption(String(aId));
+    assert.match(await managerDialog.getByLabel('Depósito',{exact:true}).locator('option:checked').innerText(),/CC-A/);
+    dashboard.once('dialog', dialog=>dialog.accept());
+    await managerDialog.getByRole('button',{name:'Gerar novo link',exact:true}).click();
+    const linkField=managerDialog.getByLabel('Link gerado',{exact:true});
+    await linkField.waitFor({state:'visible'});
+    const second=new URL(await linkField.inputValue());
+    assert.equal(second.origin,origin);
+    const link=second.pathname+second.hash;
+    assert.notEqual(link,first);
+
+    assert.equal((await use(first)).status,401);
+    assert.equal((await use(first,nextContract.code)).status,401);
+    assert.equal((await db.query('SELECT EntradaReal FROM Operacao.Contratacao WHERE ContratacaoId='+nextContract.contract.ContratacaoId))[0].EntradaReal,null);
+    await oldPage.locator('#code').fill(secondContract.code.codigo);
+    await oldPage.locator('#submit').click();
+    await oldPage.getByText('Link de apontamento indisponível. Solicite o link atual ao gestor.',{exact:true}).waitFor();
+    assert.equal(await oldPage.locator('#pairForm').isVisible(),false);
+    const tablet=await browser.newContext({viewport:{width:768,height:1024},isMobile:true,hasTouch:true});
+    const newPage=await openClock(tablet,link);
+    await newPage.locator('#code').fill(nextContract.code.codigo);
+    await newPage.locator('#submit').click();
+    await newPage.getByText('Token aceito',{exact:true}).waitFor();
+    assert.ok((await db.query('SELECT EntradaReal FROM Operacao.Contratacao WHERE ContratacaoId='+nextContract.contract.ContratacaoId))[0].EntradaReal);
+    assert.equal(await managerDialog.evaluate(dialog=>dialog.scrollWidth>dialog.clientWidth),false);
+
+    const audit=(await db.query("SELECT JSON_VALUE(DetalhesJson,'$.depositoId') DepositoId FROM Operacao.ContratacaoEvento WHERE Acao='TOKEN_USAR' AND ContratacaoId="+secondContract.contract.ContratacaoId));
+    assert.deepEqual(audit.map(row=>Number(row.DepositoId)),[aId]);
+    assert.ok((await db.query('SELECT EntradaReal FROM Operacao.Contratacao WHERE ContratacaoId='+secondContract.contract.ContratacaoId))[0].EntradaReal);
+
+    for(let attempt=1;attempt<=10;attempt++){
+     const result=await use(link,{codigo:'0000'});
+     assert.equal(result.status,attempt===10?429:409);
+    }
+    assert.equal((await use(link)).status,200);
+    assert.equal((await use(link,nextContract.code)).status,429);
+    await db.query('UPDATE Operacao.LinkApontamentoPC05 SET JanelaFalhasEmUtc=DATEADD(minute,-2,SYSUTCDATETIME()) WHERE DepositoId='+aId);
+    assert.equal((await use(link,{codigo:'0000'})).status,409);
+
+    dashboard.once('dialog', dialog=>dialog.accept());
+    await managerDialog.getByRole('button',{name:'Revogar link',exact:true}).click();
+    await managerDialog.getByText('Link revogado.',{exact:true}).waitFor();
+    assert.equal(await linkField.isVisible(),false);
+    assert.equal((await use(link)).status,401);
+    assert.equal((await use(link,{codigo:secondContract.code.codigo})).status,401);
+    const recovered=(await expect(generate(aId),a,{})).link;
+    assert.equal((await use(recovered)).status,200);
+    await invalidateRecoveredAccess(db,instance);
+    assert.equal((await use(recovered)).status,401);
+   }finally{await browser.close();}
+  });
  }finally{
-  await closeServer();if(db){try{await db.rollback();}catch{}await db.close();}
+  await closeServer();if(assets)fs.rmSync(assets,{recursive:true,force:true});if(db){try{await db.rollback();}catch{}await db.close();}
   try{if((await master.query(`SELECT DB_ID('${database}') Id`))[0].Id)await master.query(`ALTER DATABASE [${database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;DROP DATABASE [${database}]`);assert.equal((await master.query(`SELECT DB_ID('${database}') Id`))[0].Id,null);t.diagnostic(`Banco descartável removido: ${database}`);}finally{await master.close();}
  }
 });

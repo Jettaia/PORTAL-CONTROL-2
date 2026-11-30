@@ -69,3 +69,37 @@ test('HTTP real isola /chapa, recusa origem/proxy e serve recursos prefixados',a
   assert.equal((await request(base+'/chapa/api/pc01/usuarios',{method:'POST',headers:{...headers,origin:cfg.publicOrigin,'x-jetta-request':'web','content-type':'application/json'},body:'{}'})).status,401);
  }finally{await new Promise(r=>server.close(r));fs.rmSync(temp,{recursive:true,force:true});}
 });
+
+test('HTTP real atende /prestadores com e sem barra, com arquivos e sessão próprios',async t=>{
+ const temp=fs.mkdtempSync(path.join(os.tmpdir(),'prestadores-http-'));
+ t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+ const basePath='/prestadores';
+ const config=productionConfig({...privateConfig(),basePath});
+ buildAssets(temp,basePath);
+ const server=createProductionApp({...config,trustedProxy:'loopback',publicRoot:temp}).listen(0,'127.0.0.1');
+ await new Promise(resolve=>server.once('listening',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const base='http://127.0.0.1:'+server.address().port;
+ const headers={host:new URL(config.publicOrigin).host,'x-forwarded-proto':'https'};
+ for(const suffix of ['','/','/index.html','/tablet-pc05.html']){
+  const page=await request(base+basePath+suffix+'?origem=teste',{headers});
+  assert.equal(page.status,200,suffix);
+  assert.equal(page.headers.get('location'),null);
+  assert.match(await page.text(),/src="\/prestadores\/(?:app|tablet-pc05)\.js"/);
+ }
+ for(const [file,content] of [['/app.js',/\/prestadores\/api\/auth\/login/],['/guide.js',/\/prestadores\/guide-images\//]]){
+  const asset=await request(base+basePath+file,{headers});
+  assert.equal(asset.status,200,file);
+  assert.match(await asset.text(),content);
+ }
+ const token='a'.repeat(64);
+ const oldCookie=cookieValue(token,productionConfig(privateConfig()));
+ assert.match(cookieValue(token,config),/^__Secure-jetta_prestadores_session=.*; Secure; HttpOnly; SameSite=Strict; Path=\/prestadores;/);
+ assert.match(clearCookie(config),/^__Secure-jetta_prestadores_session=;.*Path=\/prestadores; Max-Age=0/);
+ assert.equal(parseSessionCookie(oldCookie,config),null);
+ assert.equal((await request(base+basePath+'/api/auth/me',{headers:{...headers,cookie:oldCookie}})).status,401);
+ assert.equal((await request(base+basePath+'/api/health',{headers})).status,200);
+ for(const suffix of ['/chapa/','/prestadores-externos/','/prestadores/pilot/setup','/prestadores/api/admin/diagnostico']){
+  assert.equal((await request(base+suffix,{headers})).status,404,suffix);
+ }
+});

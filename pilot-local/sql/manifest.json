@@ -1,5 +1,5 @@
 {
-  "version": "1.25.0-contract-depot-change",
+  "version": "1.26.0-pc05-depot-links",
   "purpose": "PILOTO_LOCAL_FINANCEIRO_CONTRATACOES",
   "files": [
     {
@@ -251,6 +251,11 @@
       "file": "46-contract-depot-change.sql",
       "source": "pilot-local/contract-depot-change.sql",
       "sha256": "79c25a74eef7756e1d5e0162ef2e9272833960ec376d824ab3bd241b88ce98bb"
+    },
+    {
+      "file": "47-pc05-depot-links.sql",
+      "source": "pilot-local/pc05-depot-links.sql",
+      "sha256": "3116385d2fe7c89075f202a44d34b02f01278e7f886a3efce74b524340f24ef7"
     }
   ]
 }

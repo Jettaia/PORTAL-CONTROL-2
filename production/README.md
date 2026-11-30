@@ -1,10 +1,23 @@
 # Portal Control em produção
 
-Destino: https://app.jettatransportes.com.br/chapa/ . Serviço independente em `/opt/jetta-chapa`, sem portas públicas de SQL/API. Caddy existente recebe apenas o prefixo `/chapa`; API usa rede própria, proxy fixo `10.203.88.2/32` e cookies exclusivos Secure/HttpOnly/SameSite.
+O endereço principal é https://app.jettatransportes.com.br/prestadores/. O Portal Control roda em `/opt/jetta-chapa`, com API e SQL em redes privadas. O Caddy encaminha `/prestadores/` e mantém compatibilidade com `/chapa/`. Cada prefixo usa seu próprio cookie de sessão Secure/HttpOnly/SameSite.
+
+## Transição de `/chapa/` para `/prestadores/`
+
+- A API nova roda em `jetta-chapa-prestadores.service` e usa o SQL mantido por `jetta-chapa.service`. Para atualizar a API nova, a imagem a promover é `jetta-chapa:prestadores`, usada pelo Compose em `/opt/jetta-chapa/prestadores`. O primeiro deploy derivou a imagem que já rodava em `/chapa/`. O Dockerfile principal gera os arquivos dos dois prefixos para as próximas versões.
+- A virada envia HTTP 302 sem cache para as páginas antigas, preservando caminho e parâmetros. As APIs e os arquivos de `/chapa/` continuam disponíveis para abas abertas. O link antigo dos tablets encaminha para a migração de sessão descrita abaixo. O portal solicita novo login ao passar de um prefixo ao outro.
+- Para voltar, executar `python3 /opt/jetta-chapa/prestadores/switch-prestadores.py rollback` na VPS. O script valida a configuração, recarrega o Caddy e verifica `/chapa/` direto e `/prestadores/` redirecionado para ele. Os snapshots da transição estão em `/opt/jetta-chapa/data/runtime/prestadores-edge`. Se o Caddyfile compartilhado tiver recebido outras alterações desde a preparação, incorporar apenas as rotas de retorno à versão atual antes da recarga.
+- Retirar a API antiga somente depois de verificar que abas e integrações deixaram de usar o prefixo e que os tablets foram migrados. Manter o redirecionamento dos links antigos e o serviço do SQL.
+
+## Migração dos tablets pareados
+
+- Abrir o link de piloto no mesmo navegador já pareado. O piloto valida a sessão existente pelo status de `/chapa/` e abre `/prestadores/tablet-pc05.html` após confirmar a sessão no destino. A chave do link de piloto fica no snapshot privado `tablet-pilot.key`.
+- A liberação geral foi ativada em 30/11/2026 após a confirmação do piloto em um tablet físico. O modo `tablet-rollout` encaminha o link antigo dos tablets para a migração na próxima abertura. O link `/chapa/tablet-pc05.html?voltar=1` dá acesso direto à página antiga.
+- `python3 /opt/jetta-chapa/prestadores/switch-prestadores.py cutover` desativa a migração de tablets e faz o link antigo abrir diretamente de novo. Ambos os cookies usam a mesma sessão do tablet no banco. Uma revogação vale nos dois endereços.
 
 ## Dados e credencial
 
-Instalação nova aplica o manifesto completo de 46 migrações. Importa somente o ADMIN raiz ativo e sua credencial scrypt (hash/salt), recria permissões técnicas e não transporta sessões, tokens ou dados operacionais. O banco local permanece intacto. `export-admin.mjs` escreve apenas em arquivo ignorado; não imprime a credencial. `bootstrap-run.mjs --new-empty-chapa` exige banco inexistente e recusa sobrescrita.
+Instalação nova aplica o manifesto completo de 47 migrações. Importa somente o ADMIN raiz ativo e sua credencial scrypt (hash/salt), recria permissões técnicas e não transporta sessões, tokens ou dados operacionais. O banco local permanece intacto. `export-admin.mjs` escreve apenas em arquivo ignorado; não imprime a credencial. `bootstrap-run.mjs --new-empty-chapa` exige banco inexistente e recusa sobrescrita.
 
 A API usa `JettaChapaRuntime`, sem sysadmin, db_owner, DDL, backup ou administração do servidor. Cada conexão confere identidade, privilégios e marcador da instalação. A credencial `sa` permanece somente no volume administrativo criptografado; não é montada na API.
 
@@ -36,8 +49,8 @@ A importação de recibos usa PDF.js 6 e exige Node >=22.13. A imagem preserva t
 8. `publish-route.py` conserva backups da configuração do edge, valida antes de reload (SIGUSR1 quando admin off e caddy run compatível) e repõe a configuração anterior se falhar. O arquivo bind-mounted é escrito preservando seu inode. Não reinicia o Caddy nem os outros sistemas.
 9. Validar publicamente HTTPS, assets, recusas anônimas e APIs autenticadas. A senha atual do usuário não foi lida: o login de ensaio usa credencial sintética em ambiente ainda privado; a preservação da senha real é comprovada por igualdade exata de hash/salt.
 
-## Recuperação e rollback
+## Recuperação da instalação e restauração do banco
 
-Consultar os arquivos de backup do Caddy em `/opt/jetta-chapa/caddy-before.conf` e `caddy-compose-before.yaml`. Para retirar a publicação, restaurar o conteúdo em seus caminhos originais, validar e recarregar o Caddy, preservando o inode do Caddyfile. Parar somente `jetta-chapa.service`. Preservar volume, chaves, configurações privadas e backups; não executar docker volume prune, reset do piloto ou exclusão de bancos como rollback.
+Os arquivos `/opt/jetta-chapa/caddy-before.conf` e `caddy-compose-before.yaml` registram a configuração anterior à instalação original de `/chapa/`. O retorno durante a troca de endereço usa os snapshots da transição e o comando `switch-prestadores.py rollback` descritos acima. Preservar volume, chaves, configurações privadas e backups.
 
 Decifrar um `.bak.cms` com OpenSSL CMS, certificado destinatário e chave privada offhost, em diretório privado. Restaurar primeiro em instância isolada com nome novo, executar CHECKDB e conferir identidade/credencial/contagens antes de decidir corte de dados. O ensaio realizado nesta entrega baixou, decifrou e restaurou o backup real, com CHECKDB e igualdade do ADMIN, e removeu somente o banco de ensaio.

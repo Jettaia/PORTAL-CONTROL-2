@@ -1,0 +1,6 @@
+ARG BASE_IMAGE=jetta-chapa:verified
+FROM ${BASE_IMAGE}
+USER root
+COPY app.mjs build-assets.mjs config.mjs serve.mjs /app/production/
+RUN node /app/production/build-assets.mjs /app/prestadores-public /prestadores
+USER node

@@ -1,0 +1,34 @@
+name: jetta-chapa-prestadores
+services:
+  api:
+    image: ${CHAPA_PRESTADORES_IMAGE:-jetta-chapa:prestadores}
+    container_name: chapa-prestadores-api
+    user: "1000:1000"
+    restart: "on-failure:5"
+    read_only: true
+    init: true
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 128
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=384
+      CHAPA_CONFIG: /run/secrets/chapa-runtime.json
+    tmpfs: ["/tmp:size=32m,noexec,nosuid,nodev"]
+    volumes:
+      - type: bind
+        source: /opt/jetta-chapa/data/runtime/prestadores.json
+        target: /run/secrets/chapa-runtime.json
+        read_only: true
+        bind: {create_host_path: false}
+    networks: [database, edge]
+    logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}
+networks:
+  database:
+    external: true
+    name: jetta-chapa-db
+  edge:
+    external: true
+    name: jetta-chapa-edge

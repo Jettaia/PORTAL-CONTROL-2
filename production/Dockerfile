@@ -21,7 +21,8 @@ COPY public ./public
 COPY pilot-local ./pilot-local
 COPY production ./production
 COPY --from=pdf-runtime /usr/local/bin/node /usr/local/bin/node-pdf
-RUN node production/build-assets.mjs /app/chapa-public
+RUN node production/build-assets.mjs /app/chapa-public && \
+    node production/build-assets.mjs /app/prestadores-public /prestadores
 ENV RECEIPT_PDF_NODE=/usr/local/bin/node-pdf
 ENV NODE_ENV=production CHAPA_CONFIG=/run/secrets/chapa-runtime.json
 USER node

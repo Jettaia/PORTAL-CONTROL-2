@@ -6,7 +6,8 @@ import {withDb} from '../src/auth-db.js';
 import {assertFinanceReady,assertContractExclusionReady,assertContractDepotChangeReady} from '../pilot-local/runtime-config.mjs';
 
 const privateConfig=JSON.parse(fs.readFileSync(process.env.CHAPA_CONFIG||'/run/secrets/chapa-runtime.json','utf8'));
-const cfg={...productionConfig(privateConfig),publicRoot:path.resolve(process.env.CHAPA_PUBLIC_ROOT||'/app/chapa-public')};
+const cfg=productionConfig(privateConfig);
+cfg.publicRoot=path.resolve(process.env.CHAPA_PUBLIC_ROOT||`/app${cfg.basePath}-public`);
 if(!fs.existsSync(path.join(cfg.publicRoot,'index.html')))throw Error('Assets de produção não preparados');
 await withDb(cfg,async db=>{
  await assertFinanceReady(cfg,db);

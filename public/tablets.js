@@ -26,7 +26,9 @@
  $('tabletsRows').classList.remove('tablets-scroll','tablets-card');
  const counts=text('div');counts.id='tabletsCounts';counts.setAttribute('aria-label','Resumo dos tablets');host.querySelector('.tablets-header h2').replaceWith(counts);
  const topActions=text('div');topActions.className='tablets-top-actions';const newButton=action('＋ Novo tablet',()=>{if(busy)return;clearSecret();reset();openDialog();});newButton.id='tabletsNew';
- topActions.append($('tabletsReload'),newButton);host.querySelector('.tablets-header').append(topActions);
+ const linksButton=action('Links de apontamento',openDepotLinks);
+ linksButton.hidden=/^\/chapa(?:\/|$)/.test(location.pathname);
+ topActions.append($('tabletsReload'),linksButton,newButton);host.querySelector('.tablets-header').append(topActions);
  const tools=text('div');tools.className='tablets-tools';const tabs=text('div');tabs.className='tablets-status-tabs';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','Filtrar situação dos tablets');
  for(const [key,label]of Object.entries({todos:'Todos',ativos:'Autorizados',pendentes:'Para ativar',revogados:'Revogados',indisponiveis:'Indisponíveis'})){const b=action(label,()=>{statusFilter=key;draw();});b.dataset.filter=key;tabs.append(b);}
  const filters=text('div');filters.className='tablets-filters';const search=text('input');search.type='search';search.id='tabletsSearch';search.placeholder='Buscar tablet…';search.setAttribute('aria-label','Buscar tablet');search.autocomplete='off';
@@ -40,8 +42,78 @@
  function reset(){editing=null;$('tabletsForm').reset();title.textContent='Novo tablet';$('tabletsSave').textContent='Cadastrar e gerar código';$('tabletsEditNotice').hidden=true;$('tabletsCancel').hidden=false;authorization.hidden=true;manageActions.replaceChildren();costCenter();}
  const selectedDepots=()=>Array.from($('tabletsDepot').querySelectorAll('input:checked'),o=>o.value);
  function costCenter(){const ids=selectedDepots();$('tabletsDepotCount').textContent=ids.length+' '+(ids.length===1?'depósito selecionado':'depósitos selecionados');$('tabletsCostCenter').textContent='Centros de custo: '+(branches.filter(d=>ids.includes(String(d.DepositoId))).map(d=>d.CentroCusto||'—').join(' · ')||'—');}
- function lock(value){busy=value;for(const control of host.querySelectorAll('button,input,select'))control.disabled=value||control.dataset.revoked==='true';$('tabletsSave').disabled=value||!branches.length;newButton.disabled=value||!branches.length;}
+ function lock(value){busy=value;for(const control of host.querySelectorAll('button,input,select'))if(!control.closest('#tabletLinksDialog'))control.disabled=value||control.dataset.revoked==='true';$('tabletsSave').disabled=value||!branches.length;newButton.disabled=value||!branches.length;}
  async function api(url,body){const response=await(window.jettaProtectedFetch||fetch)(url,{credentials:'same-origin',cache:'no-store',...(body!==undefined?{method:'POST',headers:{'Content-Type':'application/json','x-jetta-request':'web'},body:JSON.stringify(body)}:{})});const data=await response.json().catch(()=>({}));if(!response.ok)throw Error(errors[data.erro]||(response.status>=500?'Não foi possível consultar os tablets. Atualize a consulta.':'Não foi possível concluir a operação. Atualize a consulta.'));return data;}
+ const linksDialog=$('tabletLinksDialog'),linkDepot=$('tabletLinksDepot'),linkStatus=$('tabletLinksStatus');
+ const linkGenerate=$('tabletLinksGenerate'),linkRevoke=$('tabletLinksRevoke'),linkField=$('tabletLinksUrl');
+ let linkDepots=[],linkRevision=0,linkBusy=false;
+ const currentLinkDepot=()=>linkDepots.find(depot=>String(depot.DepositoId)===linkDepot.value);
+ function clearDepotLink(){
+  linkField.value='';$('tabletLinksResult').hidden=true;
+ }
+ function linkControls(){
+  const depot=currentLinkDepot();
+  linkDepot.disabled=linkBusy||!linkDepots.length;
+  linkGenerate.disabled=linkBusy||!depot;
+  linkGenerate.textContent=depot?.LinkEmitido?'Gerar novo link':'Gerar link';
+  linkRevoke.hidden=!depot?.LinkEmitido;
+  linkRevoke.disabled=linkBusy;
+  $('tabletLinksCopy').disabled=linkBusy;
+ }
+ function closeDepotLinks(){
+  linkRevision++;clearDepotLink();
+  if(linksDialog.open)linksDialog.close();
+ }
+ async function openDepotLinks(){
+  if(busy||!visible()||linksDialog.open)return;
+  const revision=++linkRevision;
+  linkDepots=[];linkDepot.replaceChildren();clearDepotLink();
+  linksDialog.showModal();linkStatus.textContent='Consultando depósitos…';
+  linkBusy=true;linkControls();
+  try{
+   const data=await api('/api/pc05/links-apontamento');
+   if(revision!==linkRevision||!linksDialog.open)return;
+   linkDepots=data.depositos||[];
+   linkDepot.replaceChildren(new Option('Selecione um depósito',''),...linkDepots.map(d=>new Option(d.Nome+(d.CentroCusto?' · '+d.CentroCusto:''),String(d.DepositoId))));
+   linkStatus.textContent=linkDepots.length?'':'Nenhum depósito autorizado.';
+  }catch(e){if(revision===linkRevision&&linksDialog.open)linkStatus.textContent=e.message;}
+  finally{if(revision===linkRevision&&linksDialog.open){linkBusy=false;linkControls();}}
+ }
+ async function changeLink(generate){
+  const depot=currentLinkDepot();
+  if(linkBusy||!visible()||!linksDialog.open||!depot)return;
+  if(depot.LinkEmitido&&!window.confirm(generate?'Gerar outro link para “'+depot.Nome+'”? O link anterior deixará de funcionar.':'Revogar o link de “'+depot.Nome+'”? Ele deixará de aceitar apontamentos.'))return;
+  const revision=linkRevision;
+  clearDepotLink();linkBusy=true;linkControls();linkStatus.textContent='Verificando autorização…';
+  try{
+   if(window.jettaEnsureRecentMfa)await window.jettaEnsureRecentMfa();
+   if(revision!==linkRevision||!linksDialog.open||!visible())return;
+   const data=await api('/api/pc05/links-apontamento/'+encodeURIComponent(depot.DepositoId)+(generate?'/gerar':'/revogar'),{});
+   if(revision!==linkRevision||!linksDialog.open||!visible())return;
+   const replaced=depot.LinkEmitido&&generate;
+   depot.LinkEmitido=depot.LinkAtivo=generate;
+   linkStatus.textContent=generate?(replaced?'Novo link gerado. O anterior foi invalidado.':'Link ativo. Copie o endereço para usar no ponto de apontamento.'):'Link revogado.';
+   if(generate){
+    linkField.value=new URL(data.link,location.origin).href;
+    $('tabletLinksResult').hidden=false;
+   }
+  }catch(e){if(revision===linkRevision&&linksDialog.open)linkStatus.textContent=e.message;}
+  finally{if(revision===linkRevision&&linksDialog.open){linkBusy=false;linkControls();}}
+ }
+ linkDepot.onchange=()=>{
+  const depot=currentLinkDepot();
+  clearDepotLink();linkControls();
+  linkStatus.textContent=depot?(depot.LinkAtivo?'Link ativo.':depot.LinkEmitido?'Link indisponível. Gere outro para ativar o apontamento.':'Nenhum link ativo.'):'';
+ };
+ linkGenerate.onclick=()=>changeLink(true);
+ linkRevoke.onclick=()=>changeLink(false);
+ $('tabletLinksClose').onclick=closeDepotLinks;
+ linksDialog.addEventListener('cancel',e=>{e.preventDefault();closeDepotLinks();});
+ $('tabletLinksCopy').onclick=async()=>{
+  const revision=linkRevision;
+  try{await navigator.clipboard.writeText(linkField.value);if(revision===linkRevision&&linksDialog.open)linkStatus.textContent='Link copiado.';}
+  catch{if(revision===linkRevision&&linksDialog.open){linkField.focus();linkField.select();linkStatus.textContent='Copie o endereço selecionado.';}}
+ };
  function edit(row){
   if(busy)return;clearSecret();reset();editing=String(row.TabletId);$('tabletsName').value=row.Nome;const ids=links(row).map(d=>String(d.DepositoId));for(const option of $('tabletsDepot').querySelectorAll('input'))option.checked=ids.includes(option.value);costCenter();title.textContent=row.Nome;$('tabletsSave').textContent='Salvar alterações';$('tabletsEditNotice').hidden=false;authorization.hidden=false;authorizationStatus.replaceChildren(badge(row));
   for(const [label,fn]of [['Gerar novo código',()=>write('/'+encodeURIComponent(row.TabletId)+'/pareamento',{},'Novo código gerado. A autorização anterior foi invalidada.')],['Revogar',()=>write('/'+encodeURIComponent(row.TabletId)+'/revogar',{},'Autorização revogada.')]]){const b=action(label,fn);b.setAttribute('aria-label',label+(label==='Gerar novo código'?' para ':' ')+row.Nome);if(label==='Revogar'){b.className='tablets-danger';b.disabled=row.Estado==='REVOGADO';b.dataset.revoked=String(row.Estado==='REVOGADO');}manageActions.append(b);}
@@ -82,6 +154,6 @@
  }
  $('tabletsForm').onsubmit=e=>{e.preventDefault();const depositos=selectedDepots();if(!depositos.length){message('Selecione pelo menos um depósito.');$('tabletsDepot').querySelector('input')?.focus();return;}if(depositos.some(id=>!branches.some(d=>String(d.DepositoId)===id)))return;const body={nome:$('tabletsName').value.trim(),depositos};if(!body.nome)return;write(editing?'/'+encodeURIComponent(editing)+'/cadastro':'',body,editing?'Cadastro salvo. A autorização anterior foi invalidada; gere um novo código para ativar novamente.':'Tablet cadastrado. Use o código para ativar o navegador do tablet.');};
  $('tabletsDepot').onchange=costCenter;$('tabletsCancel').onclick=()=>closeEditor();$('tabletsReload').onclick=()=>{if(!busy){closeEditor(true);clearSecret();load();}};
- window.addEventListener('jetta:tablets',()=>{clearSecret();load();});window.addEventListener('jetta:auth',e=>{epoch++;request++;account=e.detail;busy=false;branches=[];records=[];query='';statusFilter='todos';depotFilter='';search.value='';groupState.clear();closeEditor(true);reset();$('tabletsRows').replaceChildren();$('tabletsDepot').replaceChildren();counts.replaceChildren();message('');if(!allowed())host.hidden=true;});
- new MutationObserver(()=>{if(host.hidden){epoch++;request++;busy=false;closeEditor(true);clearSecret();}}).observe(host,{attributes:true,attributeFilter:['hidden']});document.addEventListener('visibilitychange',()=>{if(document.hidden)clearSecret();});
+ window.addEventListener('jetta:tablets',()=>{clearSecret();load();});window.addEventListener('jetta:auth',e=>{epoch++;request++;account=e.detail;busy=false;closeDepotLinks();branches=[];records=[];query='';statusFilter='todos';depotFilter='';search.value='';groupState.clear();closeEditor(true);reset();$('tabletsRows').replaceChildren();$('tabletsDepot').replaceChildren();counts.replaceChildren();message('');if(!allowed())host.hidden=true;});
+ new MutationObserver(()=>{if(host.hidden){epoch++;request++;busy=false;closeEditor(true);closeDepotLinks();clearSecret();}}).observe(host,{attributes:true,attributeFilter:['hidden']});document.addEventListener('visibilitychange',()=>{if(document.hidden)clearSecret();});
 })();

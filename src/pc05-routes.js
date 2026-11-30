@@ -18,6 +18,17 @@ export function mountTokens(app,cfg,{session,sameOrigin}){
  app.use('/api/pc05/tablet',(req,res,next)=>{if((req.get('cookie')||'').split(';').some(part=>part.trim().startsWith((cfg.cookieName||'jetta_session')+'=')))return res.status(403).json({erro:'UTILIZE_PERFIL_EXCLUSIVO_TABLET'});next();});
  const limiter=rateLimit({windowMs:60000,limit:20,standardHeaders:'draft-7',legacyHeaders:false,message:{erro:'TENTATIVAS_EXCEDIDAS'}});
  app.use('/api/pc05/tablet/apontar',limiter);
+ if(!cfg.production||cfg.basePath==='/prestadores'){
+  const management='/api/pc05/links-apontamento',point='/api/pc05/apontamento';
+  app.get(management,session,run(req=>service.listDepotLinks(cfg,req.user.id)));
+  for(const [action,generate] of [['gerar',true],['revogar',false]]){
+   app.post(management+'/:id/'+action,sameOrigin,session,run(req=>service.changeDepotLink(cfg,req.user.id,req.rawSession,req.params.id,req.body,generate)));
+  }
+  const key=req=>/^Bearer ([a-f0-9]{64})$/.exec(req.get('authorization')||'')?.[1];
+  const statusLimit=rateLimit({windowMs:60000,limit:60,skipSuccessfulRequests:true,standardHeaders:'draft-7',legacyHeaders:false,message:{erro:'TENTATIVAS_EXCEDIDAS'}});
+  app.get(point+'/status',statusLimit,run(req=>service.statusDepotLink(cfg,key(req))));
+  app.post(point,sameOrigin,limiter,run(req=>service.consumeDepotLink(cfg,key(req),req.body)));
+ }
  // Separate activation budget: short human codes must not share the clock-in quota.
  const pairingIp=rateLimit({windowMs:300000,limit:5,skipSuccessfulRequests:true,standardHeaders:'draft-7',legacyHeaders:false,message:{erro:'TENTATIVAS_EXCEDIDAS'}});
  const pairingGlobal=rateLimit({windowMs:300000,limit:50,keyGenerator:()=> 'tablet-pairing',standardHeaders:false,legacyHeaders:false,message:{erro:'TENTATIVAS_EXCEDIDAS'}});
