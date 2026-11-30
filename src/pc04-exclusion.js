@@ -1,9 +1,10 @@
-import {transaction,record} from './pc04.js';
+import {transaction,record,scope} from './pc04.js';
 import {assertMfa} from './b4.js';
 import {intLiteral as n,nvarcharLiteral as s} from './auth-db.js';
 import {PlanningError} from './b3.js';
 
 const fail=(message,status=400)=>{throw new PlanningError(message,status);};
+const canExclude=user=>user.admin||user.coordinator;
 function id(value){if(!['string','number','bigint'].includes(typeof value)||! /^[1-9]\d*$/.test(String(value)))fail('IDENTIFICADOR_INVALIDO');try{return n(value);}catch{fail('IDENTIFICADOR_INVALIDO');}}
 function input(body,extra=[]){
  if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!['versao','motivo',...extra].includes(k)))fail('CAMPOS_INVALIDOS');
@@ -11,27 +12,27 @@ function input(body,extra=[]){
  if(typeof body.motivo!=='string'||!body.motivo.trim()||body.motivo.trim().length>800)fail('MOTIVO_OBRIGATORIO');
  return body.motivo.trim();
 }
-async function write(cfg,actor,token,adminOnly,fn){return transaction(cfg,actor,null,false,async(db,user)=>{
- // Re-read the actual active ADMIN role through PC04; posted roles are never trusted.
- if(adminOnly&&!user.admin)fail('SOMENTE_ADM',403);
+async function write(cfg,actor,token,authorize,fn){return transaction(cfg,actor,null,false,async(db,user)=>{
+ authorize?.(user);
  await assertMfa(db,actor,token,cfg);
  const lock=(await db.query("DECLARE @r int;EXEC @r=sys.sp_getapplock @Resource='JettaControl.PC04',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000;SELECT @r R;"))[0];
  if(!lock||!Number.isInteger(Number(lock.R))||Number(lock.R)<0)fail('OPERACAO_OCUPADA',409);
  return fn(db,user);
 });}
-async function current(db,actor,user,key,version){const row=await record(db,actor,user,key,user.admin);if(Number(row.Versao)!==version)fail('REGISTRO_ALTERADO_ATUALIZE',409);return row;}
+async function current(db,actor,user,key,version,forWrite=user.admin){const row=await record(db,actor,user,key,forWrite);if(Number(row.Versao)!==version)fail('REGISTRO_ALTERADO_ATUALIZE',409);return row;}
 async function audit(db,actor,key,action,details){
  const payload=`JSON_MODIFY(${s(JSON.stringify(details,(_k,v)=>typeof v==='bigint'?String(v):v),'max')},'$.ator',JSON_QUERY((SELECT Nome nome,Perfil cargo FROM Seguranca.Usuario WHERE UsuarioId=${id(actor)} FOR JSON PATH,WITHOUT_ARRAY_WRAPPER)))`;
  await db.query(`INSERT Seguranca.Auditoria(Entidade,EntidadeId,Acao,AtorUsuarioId,DetalhesJson) VALUES(N'Contratacao',${id(key)},N'PC04_${action}',${id(actor)},${payload})`);
 }
 export async function pending(cfg,actor){return transaction(cfg,actor,null,false,async(db,user)=>{
- const scope=user.admin?'1=1':`EXISTS(SELECT 1 FROM Seguranca.UsuarioDeposito ud WHERE ud.UsuarioId=${id(actor)} AND ud.DepositoId=c.DepositoId AND ud.RevogadoEmUtc IS NULL)${user.operational?'':" AND c.Status='LIBERADA'"}`;
- return {podeExcluir:user.admin,registros:await db.query(`SELECT e.SolicitacaoId,e.ContratacaoId,e.SolicitanteId,e.Motivo,CONVERT(varchar(23),e.CriadoEmUtc,126) CriadoEmUtc,u.Nome Solicitante,u.Perfil SolicitantePerfil,c.Numero,c.Versao,c.Status,p.Nome Prestador,d.Nome Deposito FROM Operacao.ContratacaoExclusaoSolicitacao e JOIN Operacao.Contratacao c ON c.ContratacaoId=e.ContratacaoId JOIN Seguranca.Usuario u ON u.UsuarioId=e.SolicitanteId JOIN Cadastro.Prestador p ON p.PrestadorId=c.PrestadorId JOIN Cadastro.Deposito d ON d.DepositoId=c.DepositoId WHERE e.Status='PENDENTE' AND ${scope} ORDER BY e.CriadoEmUtc,e.SolicitacaoId`)};
+ const visibility=`${scope(actor,user)}${user.operational?'':" AND c.Status='LIBERADA'"}`;
+ return {podeExcluir:canExclude(user),podeRecusar:user.admin,registros:await db.query(`SELECT e.SolicitacaoId,e.ContratacaoId,e.SolicitanteId,e.Motivo,CONVERT(varchar(23),e.CriadoEmUtc,126) CriadoEmUtc,u.Nome Solicitante,u.Perfil SolicitantePerfil,c.Numero,c.Versao,c.Status,p.Nome Prestador,d.Nome Deposito FROM Operacao.ContratacaoExclusaoSolicitacao e JOIN Operacao.Contratacao c ON c.ContratacaoId=e.ContratacaoId JOIN Seguranca.Usuario u ON u.UsuarioId=e.SolicitanteId JOIN Cadastro.Prestador p ON p.PrestadorId=c.PrestadorId JOIN Cadastro.Deposito d ON d.DepositoId=c.DepositoId WHERE e.Status='PENDENTE' AND ${visibility} ORDER BY e.CriadoEmUtc,e.SolicitacaoId`)};
 });}
 export async function request(cfg,actor,token,key,body){
  id(key);const motivo=input(body);
- return write(cfg,actor,token,false,async(db,user)=>{
+ return write(cfg,actor,token,null,async(db,user)=>{
   if(user.admin)fail('ADMIN_EXCLUI_DIRETAMENTE',409);
+  if(canExclude(user))fail('COORDENADOR_EXCLUI_DIRETAMENTE',409);
   await current(db,actor,user,key,body.versao);
   if((await db.query(`SELECT SolicitacaoId FROM Operacao.ContratacaoExclusaoSolicitacao WHERE ContratacaoId=${id(key)} AND Status='PENDENTE'`)).length)fail('EXCLUSAO_JA_SOLICITADA',409);
   const row=(await db.query(`INSERT Operacao.ContratacaoExclusaoSolicitacao(ContratacaoId,SolicitanteId,Motivo) OUTPUT inserted.SolicitacaoId VALUES(${id(key)},${id(actor)},${s(motivo,800)})`))[0];
@@ -41,7 +42,7 @@ export async function request(cfg,actor,token,key,body){
 }
 export async function reject(cfg,actor,token,key,requestId,body){
  id(key);id(requestId);const motivo=input(body);
- return write(cfg,actor,token,true,async(db,user)=>{
+ return write(cfg,actor,token,user=>{if(!user.admin)fail('SOMENTE_ADM',403);},async(db,user)=>{
   await current(db,actor,user,key,body.versao);
   const row=(await db.query(`SELECT SolicitacaoId FROM Operacao.ContratacaoExclusaoSolicitacao WHERE ContratacaoId=${id(key)} AND SolicitacaoId=${id(requestId)} AND Status='PENDENTE'`))[0];
   if(!row)fail('SOLICITACAO_INDISPONIVEL',409);
@@ -51,8 +52,8 @@ export async function reject(cfg,actor,token,key,requestId,body){
 }
 export async function remove(cfg,actor,token,key,body){
  id(key);const motivo=input(body,['confirmar','solicitacaoId']);if(body.confirmar!==true)fail('CONFIRMACAO_EXCLUSAO_OBRIGATORIA');if(body.solicitacaoId!==undefined)id(body.solicitacaoId);
- return write(cfg,actor,token,true,async(db,user)=>{
-  const row=await current(db,actor,user,key,body.versao),contract=id(key);
+ return write(cfg,actor,token,user=>{if(!canExclude(user))fail('SOMENTE_SUPERVISAO',403);},async(db,user)=>{
+  const row=await current(db,actor,user,key,body.versao,true),contract=id(key);
   if(body.solicitacaoId!==undefined&&!(await db.query(`SELECT SolicitacaoId FROM Operacao.ContratacaoExclusaoSolicitacao WHERE ContratacaoId=${contract} AND SolicitacaoId=${id(body.solicitacaoId)} AND Status='PENDENTE'`)).length)fail('SOLICITACAO_INDISPONIVEL',409);
   // Same application lock as receipts/payments. Child-first deletion, one commit;
   // shared legacy payment headers survive and their total follows remaining items.

@@ -39,3 +39,14 @@ Teste principal SQL real: permissões, escopo, todos os estágios, dependências
 
 ## Referências técnicas
 Microsoft Learn: https://learn.microsoft.com/en-us/sql/t-sql/statements/delete-transact-sql?view=sql-server-ver17 e https://learn.microsoft.com/en-us/sql/relational-databases/system-stored-procedures/sp-getapplock-transact-sql?view=sql-server-ver17 — dependências removidas em ordem dentro da transação existente, com application lock e rollback completo.
+
+## Alteração de permissão em 30/11/2026
+
+1. O Coordenador pode excluir contratações diretamente nos depósitos com vínculo ativo, inclusive quando há pagamento ou pedido pendente. A exclusão exige motivo, confirmação, versão atual e as proteções de sessão e MFA já aplicadas à operação.
+2. A API mantém o fluxo de solicitação para Gestor e Financeiro. A recusa de pedidos fica a cargo do Admin.
+3. A tela oferece a exclusão direta ao Coordenador. A confirmação informa o impacto financeiro e a auditoria registra quem executou a ação.
+
+O teste HTTP com SQL Server verifica a exclusão e a auditoria de uma contratação paga, o tratamento de pedidos existentes e a recusa sem escrita em outro depósito. O teste HTTP com ODBC simulado verifica o MFA do Coordenador. O Playwright verifica o botão, a confirmação e a atualização da lista.
+
+- `$env:CONTRACT_EXCLUSION_SQL_TESTS='YES'; node --test integration/contract-exclusion.integration.mjs` passou com banco sintético local. Antes da mudança, a API barrava o Coordenador na verificação de perfil, antes de verificar o depósito.
+- `node --test tests/contract-exclusion.test.mjs tests/pc04.test.mjs tests/pc04-depot-change.test.mjs integration/contract-exclusion-ui.test.mjs` passou nos 121 casos, incluindo MFA vencido, exclusão pelo Coordenador e solicitação de Gestor e Financeiro.
