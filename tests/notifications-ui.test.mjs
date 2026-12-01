@@ -6,16 +6,21 @@ import fs from 'node:fs';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 
-test('sininho: leitura, navegação, erro e sessão antiga em desktop/celular',async t=>{
+test('notificações de horários: leitura, fila de aprovação, navegação e sessão antiga',async t=>{
  const app=express();app.use(express.static('public'));const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>server.close());
  const browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL||(process.platform==='win32'?'msedge':undefined),headless:true});t.after(()=>browser.close());
  const page=await browser.newPage();page.setDefaultTimeout(5000);const errors=[];page.on('pageerror',e=>errors.push(e.message));
  let read=false,failure=false,hold=false,release;let calls=0;
+ const contract={ContratacaoId:7,Numero:17,Prestador:'Prestador de teste',Deposito:'Depósito Centro',Status:'ABERTA',Versao:2,Valor:'150.00'};
+ const request={SolicitacaoId:5,Status:'PENDENTE',Solicitante:'Carlos Eduardo',Motivo:'Correção manual'};
  await page.route('**/api/**',async route=>{
   const path=new URL(route.request().url()).pathname;let body={registros:[],depositos:[],tipos:[],prestadores:[],gestores:[],usuarios:[]};
   if(path==='/api/mfa/status')body={enabled:false};
   if(path==='/api/auth/me')body={usuario:{id:1,nome:'Administrador',perfil:'ADMIN',funcoes:['ADMIN'],pc04:true},mfa:{necessarioParaAcoesSensiveis:false}};
-  if(path==='/api/pc04/contratacoes/7')body={registro:{ContratacaoId:7,Numero:17,Prestador:'João de Oliveira e Albuquerque',Deposito:'Depósito Centro',Status:'ABERTA',Versao:2,Valor:'150.00'},historico:[],solicitacoesHorarios:[{SolicitacaoId:5,Status:'PENDENTE',Solicitante:'Carlos Eduardo',Motivo:'Correção manual'}],podeOperar:false,podeAprovarHorarios:true};
+  if(path==='/api/pc04/catalogo')body={...body,podeAprovarHorarios:true};
+  if(path==='/api/pc04/contratacoes')body={registros:[contract]};
+  if(path==='/api/pc04/horarios-pendentes')body={registros:[{...contract,...request}]};
+  if(path==='/api/pc04/contratacoes/7')body={registro:contract,historico:[],solicitacoesHorarios:[request],podeOperar:false,podeAprovarHorarios:true};
   if(path==='/api/notificacoes'){
    calls++;if(hold)await new Promise(r=>release=r);
    if(failure)return route.fulfill({status:503,json:{erro:'NOTIFICACOES_INDISPONIVEIS'}});
@@ -32,6 +37,18 @@ test('sininho: leitura, navegação, erro e sessão antiga em desktop/celular',a
  await page.getByRole('button',{name:'Atualizar notificações'}).waitFor({state:'visible'});await page.waitForFunction(()=>!document.querySelector('.notifications-tools button').disabled);await page.getByRole('button',{name:/Carlos Eduardo solicitou/}).click();
  await page.waitForURL('**/#contratacoes/7/horarios');assert.equal(read,true);assert.equal(await page.locator('#notificationsPanel').isVisible(),false);
  await page.locator('#pc04Pane_horarios').waitFor({state:'visible'});await page.keyboard.press('Escape');
+ const dialog=page.locator('#pc04Dialog');
+ const selectedTab=()=>dialog.getByRole('tab',{selected:true}).innerText();
+ await page.getByRole('button',{name:'Abrir solicitação 5',exact:true}).click();
+ await dialog.getByRole('heading',{name:'Contratação #17',exact:true}).waitFor();
+ assert.equal(await selectedTab(),'Horários');
+ await dialog.getByRole('heading',{name:'Solicitação de horários #5',exact:true}).waitFor();
+ for(const name of ['Aprovar horários','Negar horários'])assert.equal(await dialog.getByRole('button',{name,exact:true}).isEnabled(),true);
+ await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:contract.Prestador,exact:true}).click();
+ await dialog.getByRole('heading',{name:'Contratação #17',exact:true}).waitFor();
+ assert.equal(await selectedTab(),'Resumo');
+ await page.keyboard.press('Escape');
  await page.locator('#notificationsToggle').click();await page.getByText('Nenhuma notificação não lida.').waitFor();
  failure=true;await page.getByRole('button',{name:'Atualizar notificações'}).click();await page.getByText('Não foi possível atualizar as notificações. Tente novamente.').waitFor();
  failure=false;await page.getByRole('button',{name:'Atualizar notificações'}).click();await page.getByText('Nenhuma notificação não lida.').waitFor();
