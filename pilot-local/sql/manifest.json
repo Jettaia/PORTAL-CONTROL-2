@@ -1,5 +1,5 @@
 {
-  "version": "1.26.0-pc05-depot-links",
+  "version": "1.27.0-pc05-depot-link-copy",
   "purpose": "PILOTO_LOCAL_FINANCEIRO_CONTRATACOES",
   "files": [
     {
@@ -256,6 +256,11 @@
       "file": "47-pc05-depot-links.sql",
       "source": "pilot-local/pc05-depot-links.sql",
       "sha256": "3116385d2fe7c89075f202a44d34b02f01278e7f886a3efce74b524340f24ef7"
+    },
+    {
+      "file": "48-pc05-depot-link-copy.sql",
+      "source": "pilot-local/pc05-depot-link-copy.sql",
+      "sha256": "25a80818dd4896f42896acb826bcb2512a567e987e84469e95942c7dbf5d5fbc"
     }
   ]
 }

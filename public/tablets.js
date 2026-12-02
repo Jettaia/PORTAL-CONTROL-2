@@ -8,7 +8,7 @@
  const visible=()=>allowed()&&!host.hidden;
  const text=(tag,value)=>{const node=document.createElement(tag);if(value!==undefined)node.textContent=value;return node;};
  const statuses={REVOGADO:'Revogado',SEM_DEPOSITO:'Sem depósito',BLOQUEADO:'Bloqueado',ATIVO:'Autorizado',PENDENTE:'Aguardando ativação',CODIGO_EXPIRADO:'Código expirado'};
- const errors={SOMENTE_ADM:'Somente Admin pode excluir tablets.',TABLET_NAO_REVOGADO:'Revogue o tablet antes de excluir.',TABLET_INDISPONIVEL:'Tablet indisponível. Atualize a consulta.',PERMISSAO_NEGADA:'Seu acesso não permite esta operação.',MFA_RECENTE_OBRIGATORIO:'Valide o MFA para continuar.',DEPOSITO_NAO_AUTORIZADO:'Selecione um depósito ativo autorizado.',DEPOSITO_INDISPONIVEL:'O depósito está indisponível. Atualize a consulta.',TABLET_NAO_ENCONTRADO:'Tablet indisponível. Atualize a consulta.',CAMPOS_INVALIDOS:'Confira o nome e o depósito informados.'};
+ const errors={SOMENTE_ADM:'Somente Admin pode excluir tablets.',TABLET_NAO_REVOGADO:'Revogue o tablet antes de excluir.',TABLET_INDISPONIVEL:'Tablet indisponível. Atualize a consulta.',LINK_APONTAMENTO_INDISPONIVEL:'O link está indisponível. Reabra a janela para consultar o depósito.',PERMISSAO_NEGADA:'Seu acesso não permite esta operação.',MFA_RECENTE_OBRIGATORIO:'Valide o MFA para continuar.',DEPOSITO_NAO_AUTORIZADO:'Selecione um depósito ativo autorizado.',DEPOSITO_INDISPONIVEL:'O depósito está indisponível. Atualize a consulta.',TABLET_NAO_ENCONTRADO:'Tablet indisponível. Atualize a consulta.',CAMPOS_INVALIDOS:'Confira o nome e o depósito informados.'};
  function action(label,handler){const node=text('button',label);node.type='button';node.onclick=handler;return node;}
  const badge=row=>{const node=text('span',statuses[row.Estado]||'Indisponível');node.className='tablets-status';node.dataset.state=row.Estado;return node;};
  const links=row=>row.Depositos?.length?row.Depositos:row.DepositoId?[{DepositoId:row.DepositoId,Nome:row.Deposito||'Depósito '+row.DepositoId,CentroCusto:row.CentroCusto}]:[];
@@ -50,6 +50,10 @@
  const currentLinkDepot=()=>linkDepots.find(depot=>String(depot.DepositoId)===linkDepot.value);
  function clearDepotLink(){
   linkField.value='';$('tabletLinksResult').hidden=true;
+ }
+ function showDepotLink(link){
+  linkField.value=new URL(link,location.origin).href;
+  $('tabletLinksResult').hidden=false;
  }
  function linkControls(){
   const depot=currentLinkDepot();
@@ -93,17 +97,31 @@
    const replaced=depot.LinkEmitido&&generate;
    depot.LinkEmitido=depot.LinkAtivo=generate;
    linkStatus.textContent=generate?(replaced?'Novo link gerado. O anterior foi invalidado.':'Link ativo. Copie o endereço para usar no ponto de apontamento.'):'Link revogado.';
-   if(generate){
-    linkField.value=new URL(data.link,location.origin).href;
-    $('tabletLinksResult').hidden=false;
-   }
+   if(generate)showDepotLink(data.link);
   }catch(e){if(revision===linkRevision&&linksDialog.open)linkStatus.textContent=e.message;}
   finally{if(revision===linkRevision&&linksDialog.open){linkBusy=false;linkControls();}}
  }
- linkDepot.onchange=()=>{
-  const depot=currentLinkDepot();
+ linkDepot.onchange=async()=>{
+  if(linkBusy)return;
+  const depot=currentLinkDepot(),revision=++linkRevision;
   clearDepotLink();linkControls();
-  linkStatus.textContent=depot?(depot.LinkAtivo?'Link ativo.':depot.LinkEmitido?'Link indisponível. Gere outro para ativar o apontamento.':'Nenhum link ativo.'):'';
+  if(!depot?.LinkAtivo){
+   linkStatus.textContent=depot?(depot.LinkEmitido?'Link indisponível. Gere outro para ativar o apontamento.':'Nenhum link ativo.'):'';
+   return;
+  }
+  linkBusy=true;linkControls();linkStatus.textContent='Consultando link…';
+  const current=()=>revision===linkRevision&&linksDialog.open&&visible();
+  try{
+   const data=await api('/api/pc05/links-apontamento/'+encodeURIComponent(depot.DepositoId)+'/consultar',{});
+   if(!current())return;
+   if(data.link){
+    showDepotLink(data.link);
+    linkStatus.textContent='Link ativo.';
+   }else{
+    linkStatus.textContent='O endereço atual ainda funciona. Gere um novo link para poder copiá-lo nesta tela.';
+   }
+  }catch(e){if(current())linkStatus.textContent=e.message;}
+  finally{if(current()){linkBusy=false;linkControls();}}
  };
  linkGenerate.onclick=()=>changeLink(true);
  linkRevoke.onclick=()=>changeLink(false);

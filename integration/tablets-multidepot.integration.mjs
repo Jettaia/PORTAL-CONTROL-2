@@ -117,19 +117,45 @@ test('tablet multidepósito: persistência, escopo completo e consumo em todos o
   await db.beginTransaction();try{for(let i=0;i<2;i++)for(const batch of sql.split(/^\s*GO\s*$/im).filter(s=>s.trim()))await db.query(batch);await db.commit();}catch(e){await db.rollback();throw e;}
   assert.equal(await snapshot(),beforeMigration);
 
-  await t.test('link por depósito abre sem cookies, isola apontamentos e invalida a chave anterior',async()=>{
+  await t.test('link por depósito abre sem cookies, reaparece para copiar e invalida a chave anterior',async()=>{
    const links=prefix+'/api/pc05/links-apontamento',point=prefix+'/api/pc05/apontamento';
    const generate=depot=>links+'/'+depot+'/gerar';
+   const find=depot=>links+'/'+depot+'/consultar';
    const revoke=depot=>links+'/'+depot+'/revogar';
    const key=link=>new URLSearchParams(new URL(link,origin).hash.slice(1)).get('chave');
    const use=(link,body,route=body===undefined?point+'/status':point)=>request(route,null,body,{Authorization:'Bearer '+key(link)});
 
    await db.query("UPDATE Cadastro.Deposito SET CentroCusto='CC-A' WHERE DepositoId="+bId);
+   // Rehearse the upgrade with a pre-existing hash-only deployment in our disposable database.
+   await db.query('ALTER TABLE Operacao.LinkApontamentoPC05 DROP COLUMN SementeChave');
+   const legacyKey=crypto.randomBytes(32).toString('hex');
+   const legacyLink=prefix+'/tablet-pc05.html#chave='+legacyKey;
+   await db.query(`INSERT Operacao.LinkApontamentoPC05(DepositoId,EmissorId,ChaveHash)
+    VALUES(${bId},${actors.gestorB.id},'${hashToken(legacyKey)}')`);
+   const migrateCopy=fs.readFileSync(new URL('../pilot-local/sql/48-pc05-depot-link-copy.sql',import.meta.url),'utf8');
+   await db.beginTransaction();
+   try{
+    for(let attempt=0;attempt<2;attempt++){
+     for(const batch of migrateCopy.split(/^\s*GO\s*$/im).filter(batch=>batch.trim()))await db.query(batch);
+    }
+    await db.commit();
+   }catch(error){await db.rollback();throw error;}
+   assert.equal((await use(legacyLink)).status,200);
+   assert.deepEqual(await expect(find(bId),b,{}),{ok:true,link:null});
+
    await expect(generate(aId),null,{},401);
    await expect(generate(aId),finance,{},403);
    await expect(generate(aId),b,{},404);
    const first=(await expect(generate(aId),a,{})).link;
    assert.match(first,/^\/prestadores\/tablet-pc05\.html#chave=[a-f0-9]{64}$/);
+   await expect(find(aId),null,{},401);
+   await expect(find(aId),finance,{},403);
+   await expect(find(aId),b,{},404);
+   assert.equal((await request(find(aId),a,{}, {Origin:'https://externo.invalid'})).status,403);
+   assert.equal((await expect(find(aId),a,{})).link,first);
+   prefixedCfg.mfaRequired=true;
+   try{assert.equal((await expect(find(aId),a,{},403)).erro,'MFA_RECENTE_OBRIGATORIO');}
+   finally{prefixedCfg.mfaRequired=false;}
    assert.deepEqual((await expect(links,b)).depositos.map(d=>Number(d.DepositoId)),[bId]);
    const listed=await expect(links,a);
    assert.equal(Number(listed.depositos[0].DepositoId),aId);
@@ -139,7 +165,10 @@ test('tablet multidepósito: persistência, escopo completo e consumo em todos o
    await expect(revoke(aId),b,{},404);
    assert.equal((await request(point+'/status')).status,401);
    assert.equal((await use(first,undefined,prefix+'/api/auth/me')).status,401);
-   assert.equal((await db.query('SELECT ChaveHash FROM Operacao.LinkApontamentoPC05 WHERE DepositoId='+aId))[0].ChaveHash,hashToken(key(first)));
+   const saved=(await db.query('SELECT ChaveHash,SementeChave FROM Operacao.LinkApontamentoPC05 WHERE DepositoId='+aId))[0];
+   assert.equal(saved.ChaveHash,hashToken(key(first)));
+   assert.match(saved.SementeChave,/^[a-f0-9]{64}$/);
+   assert.notEqual(saved.SementeChave,key(first));
    const status=await use(first);
    assert.equal(status.status,200);assert.deepEqual(status.data,{ok:true});assert.equal(status.setCookie,null);
    assert.equal((await use(first,{codigo:inactive.code.codigo})).status,409);
@@ -178,6 +207,7 @@ test('tablet multidepósito: persistência, escopo completo e consumo em todos o
     await client.getByText('Token aceito',{exact:true}).waitFor();
 
     const manager=await browser.newContext({viewport:{width:390,height:844}});
+    await manager.grantPermissions(['clipboard-read','clipboard-write'],{origin});
     await manager.addCookies([{name:a.split('=')[0],value:a.split('=')[1],url:origin}]);
     const dashboard=await manager.newPage();dashboard.setDefaultTimeout(8000);
     await dashboard.goto(origin+prefix+'/#tablets');
@@ -185,14 +215,27 @@ test('tablet multidepósito: persistência, escopo completo e consumo em todos o
     const managerDialog=dashboard.getByRole('dialog',{name:'Links de apontamento'});
     await managerDialog.getByLabel('Depósito',{exact:true}).selectOption(String(aId));
     assert.match(await managerDialog.getByLabel('Depósito',{exact:true}).locator('option:checked').innerText(),/CC-A/);
+    const linkField=managerDialog.getByLabel('Link gerado',{exact:true});
+    await linkField.waitFor({state:'visible'});
+    assert.equal(await linkField.inputValue(),origin+first);
+    await managerDialog.getByRole('button',{name:'Fechar links de apontamento'}).click();
+    assert.equal(await dashboard.locator('#tabletLinksUrl').inputValue(),'');
+    await dashboard.reload();
+    await dashboard.getByRole('button',{name:'Links de apontamento',exact:true}).click();
+    await managerDialog.getByLabel('Depósito',{exact:true}).selectOption(String(aId));
+    await linkField.waitFor({state:'visible'});
+    assert.equal(await linkField.inputValue(),origin+first);
+    await managerDialog.getByRole('button',{name:'Copiar link',exact:true}).click();
+    await managerDialog.getByText('Link copiado.',{exact:true}).waitFor();
+    assert.equal(await dashboard.evaluate(()=>navigator.clipboard.readText()),origin+first);
     dashboard.once('dialog', dialog=>dialog.accept());
     await managerDialog.getByRole('button',{name:'Gerar novo link',exact:true}).click();
-    const linkField=managerDialog.getByLabel('Link gerado',{exact:true});
     await linkField.waitFor({state:'visible'});
     const second=new URL(await linkField.inputValue());
     assert.equal(second.origin,origin);
     const link=second.pathname+second.hash;
     assert.notEqual(link,first);
+    assert.equal((await expect(find(aId),a,{})).link,link);
 
     assert.equal((await use(first)).status,401);
     assert.equal((await use(first,nextContract.code)).status,401);
@@ -226,12 +269,15 @@ test('tablet multidepósito: persistência, escopo completo e consumo em todos o
     await managerDialog.getByRole('button',{name:'Revogar link',exact:true}).click();
     await managerDialog.getByText('Link revogado.',{exact:true}).waitFor();
     assert.equal(await linkField.isVisible(),false);
+    await expect(find(aId),a,{},404);
+    assert.equal((await db.query('SELECT SementeChave FROM Operacao.LinkApontamentoPC05 WHERE DepositoId='+aId))[0].SementeChave,null);
     assert.equal((await use(link)).status,401);
     assert.equal((await use(link,{codigo:secondContract.code.codigo})).status,401);
     const recovered=(await expect(generate(aId),a,{})).link;
     assert.equal((await use(recovered)).status,200);
     await invalidateRecoveredAccess(db,instance);
     assert.equal((await use(recovered)).status,401);
+    assert.equal((await db.query('SELECT SementeChave FROM Operacao.LinkApontamentoPC05 WHERE DepositoId='+aId))[0].SementeChave,null);
    }finally{await browser.close();}
   });
  }finally{

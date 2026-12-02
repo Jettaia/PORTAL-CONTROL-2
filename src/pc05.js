@@ -110,6 +110,8 @@ export async function deleteTablet(cfg,actor,session,tabletId,body){keys(body,[]
  await audit(db,actor,tabletId,'EXCLUIR',{revogadoNaExclusao:!row.RevogadoEmUtc});return {ok:true};
 });}
 const linkEntity='LinkApontamentoPC05';
+const deriveDepotLink=(cfg,depot,seed)=>hash(cfg,'LINK_APONTAMENTO:'+depot+':'+seed);
+const depotLinkUrl=(cfg,raw)=>`${cfg.production?'/prestadores':cfg.basePath||''}/tablet-pc05.html#chave=${raw}`;
 
 export function listDepotLinks(cfg,actor){
  return transaction(cfg,actor,null,false,async(db,user)=>{
@@ -123,22 +125,36 @@ export function listDepotLinks(cfg,actor){
  });
 }
 
+export function readDepotLink(cfg,actor,session,depotId,body){
+ keys(body,[]);
+ const depot=id(depotId);
+ return transaction(cfg,actor,session,true,async(db,user)=>{
+  await checkDepot(db,actor,user,depot);
+  const row=(await db.query(`SELECT l.SementeChave,l.ChaveHash FROM Operacao.LinkApontamentoPC05 l
+   WHERE l.DepositoId=${depot} AND l.ChaveHash IS NOT NULL AND ${issuerDepotScope('l.EmissorId','l')}`))[0];
+  if(!row)fail('LINK_APONTAMENTO_INDISPONIVEL',404);
+  // A legacy hash or an installation key change cannot recover the published address.
+  const raw=strong(row.SementeChave)?deriveDepotLink(cfg,depot,row.SementeChave):null;
+  return {ok:true,link:raw&&hashToken(raw)===row.ChaveHash?depotLinkUrl(cfg,raw):null};
+ });
+}
+
 export function changeDepotLink(cfg,actor,session,depotId,body,generate){
  keys(body,[]);
  const depot=id(depotId);
  return transaction(cfg,actor,session,true,async(db,user)=>{
   await checkDepot(db,actor,user,depot);
   if(!generate){
-   const changed=await db.query(`UPDATE Operacao.LinkApontamentoPC05 SET ChaveHash=NULL,Falhas=0,JanelaFalhasEmUtc=NULL
+   const changed=await db.query(`UPDATE Operacao.LinkApontamentoPC05 SET ChaveHash=NULL,SementeChave=NULL,Falhas=0,JanelaFalhasEmUtc=NULL
     OUTPUT inserted.DepositoId WHERE DepositoId=${depot} AND ChaveHash IS NOT NULL`);
    if(changed.length)await audit(db,actor,depot,'LINK_REVOGAR',{},linkEntity);
    return {ok:true};
   }
-  const raw=newToken(),digest=hashToken(raw);
-  await db.query(`UPDATE Operacao.LinkApontamentoPC05 SET EmissorId=${id(actor)},ChaveHash='${digest}',Falhas=0,JanelaFalhasEmUtc=NULL WHERE DepositoId=${depot};
-   IF @@ROWCOUNT=0 INSERT Operacao.LinkApontamentoPC05(DepositoId,EmissorId,ChaveHash) VALUES(${depot},${id(actor)},'${digest}');`);
+  const seed=newToken(),raw=deriveDepotLink(cfg,depot,seed),digest=hashToken(raw);
+  await db.query(`UPDATE Operacao.LinkApontamentoPC05 SET EmissorId=${id(actor)},ChaveHash='${digest}',SementeChave='${seed}',Falhas=0,JanelaFalhasEmUtc=NULL WHERE DepositoId=${depot};
+   IF @@ROWCOUNT=0 INSERT Operacao.LinkApontamentoPC05(DepositoId,EmissorId,ChaveHash,SementeChave) VALUES(${depot},${id(actor)},'${digest}','${seed}');`);
   await audit(db,actor,depot,'LINK_GERAR',{},linkEntity);
-  return {ok:true,link:`${cfg.production?'/prestadores':cfg.basePath||''}/tablet-pc05.html#chave=${raw}`};
+  return {ok:true,link:depotLinkUrl(cfg,raw)};
  });
 }
 

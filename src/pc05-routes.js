@@ -21,6 +21,7 @@ export function mountTokens(app,cfg,{session,sameOrigin}){
  if(!cfg.production||cfg.basePath==='/prestadores'){
   const management='/api/pc05/links-apontamento',point='/api/pc05/apontamento';
   app.get(management,session,run(req=>service.listDepotLinks(cfg,req.user.id)));
+  app.post(management+'/:id/consultar',sameOrigin,session,run(req=>service.readDepotLink(cfg,req.user.id,req.rawSession,req.params.id,req.body)));
   for(const [action,generate] of [['gerar',true],['revogar',false]]){
    app.post(management+'/:id/'+action,sameOrigin,session,run(req=>service.changeDepotLink(cfg,req.user.id,req.rawSession,req.params.id,req.body,generate)));
   }

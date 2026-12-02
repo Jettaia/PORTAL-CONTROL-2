@@ -326,7 +326,7 @@
    steps:[
     ['Abra Links de apontamento','Acesse Cadastros → Tablets e clique em Links de apontamento.'],
     ['Escolha o depósito e gere o link','Selecione o depósito, confira o centro de custo ao lado do nome e clique em Gerar link. O endereço aceita apontamentos apenas desse depósito.'],
-    ['Copie e salve o endereço','Clique em Copiar link antes de fechar a janela. Salve o endereço como favorito ou atalho no aparelho usado para apontamento. Compartilhe-o com quem opera esse ponto.'],
+    ['Copie e salve o endereço','Clique em Copiar link e salve o endereço como favorito ou atalho. Para copiar de novo, abra Links de apontamento e selecione o mesmo depósito. Compartilhe o endereço com quem opera esse ponto.'],
     ['Registre no teclado do CPF','Abra o endereço no aparelho. A tela Digite seu código aparece direto, sem login ou pareamento. O prestador digita os quatro primeiros dígitos do CPF e seleciona Confirmar código na entrada e na saída.'],
     ['Substitua ou revogue o link','Em Links de apontamento, selecione o mesmo depósito. Gerar novo link invalida o endereço anterior na hora. Copie o novo e atualize os atalhos. Use Revogar link para encerrar o acesso sem gerar outro.']
    ],
