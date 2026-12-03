@@ -1,4 +1,4 @@
-// PC-04: individual contracts. Authorization and version checks always remain server-side.
+// PC-04: contracts. Authorization and version checks always remain server-side.
 (()=>{
  const panel=document.getElementById('pc04Panel');if(!panel)return;
  const make=(tag,text)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;};
@@ -8,6 +8,11 @@
  let filters={},filterDraft={},filterTimer,advancedFiltersOpen=false;
  let account=window.jettaAccount||null;
  let exclusionRequests=[],canExclude=false,canRejectExclusion=false;
+ const releaseSelection=new Map();
+ const releaseDialog=make('dialog');
+ releaseDialog.className='pc04-dialog pc04-release-dialog';
+ releaseDialog.setAttribute('aria-labelledby','pc04ReleaseTitle');
+ let releaseRequest;
  const exclusionDialog=make('dialog');exclusionDialog.id='pc04ExclusionDialog';exclusionDialog.className='pc04-dialog pc04-exclusion-dialog';exclusionDialog.setAttribute('aria-labelledby','pc04ExclusionTitle');
  let exclusionFocus;
  function closeExclusion(force=false){if(writing&&!force)return;if(exclusionDialog.open)exclusionDialog.close();if(!force&&exclusionFocus?.isConnected)exclusionFocus.focus({preventScroll:true});}
@@ -93,7 +98,13 @@
  Object.assign(errors,{DEPOSITO_INALTERADO:'Selecione um depósito diferente do atual.',CONTRATACAO_PAGA_PRESERVADA:'Contratação paga: alteração indisponível.',CONTRATACAO_CANCELADA:'Contratação cancelada: alteração indisponível.',PERIODO_FILTRO_INVALIDO:'A data final do filtro deve ser igual ou posterior à data inicial.',EXPORTACAO_MUITOS_REGISTROS:'Há muitos registros para exportar. Use filtros mais específicos e tente novamente.',DATA_COM_HORARIOS_REAIS:'A data da entrada prevista deve manter o dia dos horários reais já registrados.',ENTRADA_OBRIGATORIA:'O token de entrada precisa ser usado antes de gerar a saída.',TOKEN_INDISPONIVEL:'Não é possível gerar token para este horário ou situação.',PC05_INDISPONIVEL:'Tokens indisponíveis. Atualize a consulta.',AUTORIZACAO_TABLET_INVALIDA:'Autorização do tablet indisponível ou já revogada.'});
  Object.assign(errors,{HORARIOS_PENDENTES_APROVACAO:'Aguarde a aprovação ou recusa dos horários pela supervisão.',CONTRATACAO_LIBERADA_BLOQUEADA:'Esta contratação já foi liberada. Horários, valor e cancelamento estão bloqueados.',SOLICITACAO_INDISPONIVEL:'A solicitação já foi decidida ou não está mais disponível. Atualize a consulta.',SOMENTE_SUPERVISAO:'Acesso restrito à supervisão autorizada.',SOMENTE_ADM:'Somente admin pode executar esta ação.'});
  Object.assign(errors,{EXCLUSAO_JA_SOLICITADA:'Já existe uma solicitação de exclusão pendente para esta contratação. Atualize a consulta.',CONFIRMACAO_EXCLUSAO_OBRIGATORIA:'Confirme a exclusão da contratação e dos registros financeiros vinculados.',ADMIN_EXCLUI_DIRETAMENTE:'Seu acesso permite excluir diretamente após informar o motivo e confirmar.',COORDENADOR_EXCLUI_DIRETAMENTE:'Seu acesso permite excluir diretamente após informar o motivo e confirmar.',CONTRATACAO_INDISPONIVEL:'Contratação excluída ou indisponível para seu acesso. Atualize a consulta.'});
- async function api(url,body){const res=await (window.jettaProtectedFetch||fetch)(url,{credentials:'same-origin',cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json','x-jetta-request':'web'},body:JSON.stringify(body)}:{})});const out=await res.json().catch(()=>({}));if(!res.ok)throw Error(errors[out.erro]||(res.status>=500?'Falha técnica. Atualize a consulta antes de repetir.':out.erro||'Consulta indisponível para seu acesso.'));return out;}
+ Object.assign(errors,{
+  CONTRATACAO_LIBERADA_BLOQUEADA:'A contratação já foi liberada.',
+  CONTRATACAO_CANCELADA:'A contratação foi cancelada.',
+  CONTRATACAO_PAGA_PRESERVADA:'A contratação já foi paga.',
+  HORARIOS_PENDENTES_APROVACAO:'Os horários estão aguardando aprovação.'
+ });
+ async function api(url,body,signal){const res=await (window.jettaProtectedFetch||fetch)(url,{credentials:'same-origin',cache:'no-store',signal,...(body?{method:'POST',headers:{'Content-Type':'application/json','x-jetta-request':'web'},body:JSON.stringify(body)}:{})});const out=await res.json().catch(()=>({}));if(!res.ok)throw Object.assign(Error(errors[out.erro]||(res.status>=500?'Falha técnica. Atualize a consulta antes de repetir.':out.erro||'Consulta indisponível para seu acesso.')),{status:res.status});return out;}
  const money=value=>{const v=value.trim().replace(',','.');if(!/^(?:0|[1-9]\d{0,15})(?:\.\d{1,2})?$/.test(v))throw Error('Informe um valor com até duas casas decimais.');return v.includes('.')?v.padEnd(v.indexOf('.')+3,'0'):v+'.00';};
  const displayTime=value=>value?String(value).replace('T',' ').replace(/\.\d+Z?$/,''):'—';
  const displayMoney=value=>value===null||value===undefined?'—':String(value).replace('.',',');
@@ -227,7 +238,7 @@
  function disableSection(section){section.classList.add('pc04-locked');for(const control of section.querySelectorAll('button,input,select,textarea')){control.dataset.unavailable='true';control.disabled=true;}}
  function approvalQueue(rows){const section=make('section');section.id='pc04ManualQueue';section.className='pc04-card pc04-approvals';section.append(make('h3','Horários aguardando aprovação'));if(!rows.length)section.append(make('p','Nenhum horário aguardando aprovação.'));for(const r of rows){const item=make('article');item.className='pc04-approval-item';item.append(make('h4','Contratação '+r.Numero+' · '+r.Prestador+' · '+r.Deposito),make('p','Solicitante: '+(r.Solicitante||'—')),make('p','Entrada: '+displayTime(r.EntradaReal)+' · Saída: '+displayTime(r.SaidaReal)),make('p',r.Motivo),button('Abrir solicitação '+r.SolicitacaoId,()=>open(r.ContratacaoId,'horarios')));section.append(item);}return section;}
  function approvalDetails(data,blocked){for(const r of data.solicitacoesHorarios||[]){const section=make('section');section.className='pc04-card pc04-approval-item';section.append(make('h3','Solicitação de horários #'+r.SolicitacaoId),make('p','Situação: '+r.Status),make('p','Solicitante: '+(r.Solicitante||'—')),make('p','Entrada solicitada: '+displayTime(r.EntradaReal)),make('p','Saída solicitada: '+displayTime(r.SaidaReal)),make('h4','Justificativa'),make('p',r.Motivo));if(r.Status==='PENDENTE'){section.classList.add('pc04-approval-pending');section.append(make('p','Aguardando aprovação da supervisão. Os horários válidos só mudam após a aprovação.'));if(data.podeAprovarHorarios===true&&!blocked){const actions=make('div');actions.className='pc04-approval-actions';for(const [approve,label,text]of [[true,'Aprovar horários','Horários aprovados.'],[false,'Negar horários','Horários negados. Os horários válidos foram preservados.']]){const b=button(label,()=>write('/api/pc04/contratacoes/'+encodeURIComponent(record.ContratacaoId)+'/horarios/'+encodeURIComponent(r.SolicitacaoId)+'/decidir',{versao:Number(record.Versao),aprovar:approve},text));if(!approve)b.className='pc04-danger';actions.append(b);}section.append(actions);}}detail.append(section);}}
- function mount(){panel.replaceChildren();panel.append(message,content,dialog,exclusionDialog);}
+ function mount(){panel.replaceChildren();panel.append(message,content,dialog,exclusionDialog,releaseDialog);}
  function createDialog(){if(busy||!catalog?.podeOperar)return;clearTimeout(filterTimer);record=null;activeTab='resumo';const create=creation();create.querySelector('h3')?.remove();detail.replaceChildren(create);message.textContent='';openDialog('Nova contratação','','create');dialogTabs.hidden=true;}
  function depotPicker(){
   const picker=make('details');picker.className='pc04-depot-picker';const summary=make('summary');summary.setAttribute('aria-label','Filtrar por depósitos');
@@ -238,10 +249,14 @@
   const actions=make('div');actions.className='pc04-depot-actions';actions.append(button('Todos os depósitos',()=>{selected.clear();update();applyFilters();}),button('Aplicar depósitos',()=>applyFilters()));options.append(choices,actions);picker.append(summary,options);update();
   picker.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();picker.open=false;summary.focus();}});return picker;
  }
- function filtersBar(){
+ function filtersBar(canRelease){
   const wrap=make('div');wrap.className='pc04-filters';const primary=make('div');primary.className='pc04-filter-primary';const advanced=make('details');advanced.className='pc04-filter-advanced';advanced.append(make('summary','Mais filtros'));const fields=make('div');fields.className='pc04-filter-fields';
   function inputFor(key,title,type){const label=make('label',title),input=make(type==='select'?'select':'input');input.dataset.pc04Filter=key;input.name=key;input.setAttribute('aria-label','Filtrar por '+title);
-   if(type==='select'){const choices=[['','Todas as situações'],['ABERTA','Aberta'],['LIBERADA','Liberada'],['CANCELADA','Cancelada']];for(const [value,text]of choices)input.append(new Option(text,value));}
+   if(type==='select'){
+    const choices=[['','Todas as situações'],['ABERTA','Aberta'],['LIBERADA','Liberada'],['CANCELADA','Cancelada']];
+    if(canRelease)choices.splice(1,0,['PRONTAS_PARA_LIBERAR','Prontas para liberar']);
+    for(const [value,text]of choices)input.append(new Option(text,value));
+   }
    else{input.type=type;input.maxLength=key==='numero'?16:key==='valor'?19:150;if(type==='text')input.placeholder=key==='prestador'?'Buscar prestador':key==='numero'?'Número da contratação':key==='valor'?'Ex.: 100,00':'Parte do nome';if(key==='numero')input.inputMode='numeric';if(key==='valor')input.inputMode='decimal';if(type==='date'){input.min='2000-01-01';input.max='9998-12-31';}}
    input.value=filterDraft[key]||'';input.addEventListener('input',e=>{filterDraft[key]=input.value;if(!e.isComposing&&type==='text')scheduleFilters(350);});input.addEventListener('compositionend',()=>{filterDraft[key]=input.value;scheduleFilters(350);});input.addEventListener('change',()=>{filterDraft[key]=input.value;scheduleFilters(0);});input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();applyFilters();}});label.append(input);return label;
   }
@@ -302,20 +317,181 @@
   if(focused?.hasAttribute('data-pc04-search')&&revision===epoch&&!host?.hidden){const search=panel.querySelector('[data-pc04-search]');if(search){search.focus({preventScroll:true});if(typeof start==='number')search.setSelectionRange(start,end);}}
   if(focusKey&&revision===epoch&&!host?.hidden&&(document.activeElement===document.body||document.activeElement===focused)){const input=panel.querySelector('[data-pc04-filter="'+focusKey+'"]');if(input){input.focus({preventScroll:true});if(typeof start==='number')input.setSelectionRange(start,end);}}
  }
- function table(rows){
+ function updateReleaseSelection(){
+  const trigger=content.querySelector('#pc04ReleaseSelected');
+  if(!trigger)return;
+  const selected=releaseSelection.size;
+  trigger.textContent='Liberar selecionadas para pagamento ('+selected+')';
+  trigger.dataset.unavailable=String(!selected);
+  trigger.disabled=busy||!selected;
+  const selectAll=content.querySelector('#pc04ReleaseAll');
+  const eligible=content.querySelectorAll('[data-pc04-release-select][data-unavailable="false"]');
+  for(const input of eligible)input.checked=releaseSelection.has(input.dataset.pc04ReleaseSelect);
+  selectAll.checked=eligible.length>0&&selected===eligible.length;
+  selectAll.indeterminate=selected>0&&selected<eligible.length;
+  selectAll.dataset.unavailable=String(!eligible.length);
+  selectAll.disabled=busy||!eligible.length;
+ }
+ function clearReleaseSelection(){
+  releaseSelection.clear();
+  updateReleaseSelection();
+ }
+ const releaseEligible=row=>row.Status==='ABERTA'&&row.EntradaReal&&row.SaidaReal&&!row.HorarioPendenteId&&!row.PagoEmUtc&&Number(row.LiberacaoBloqueada||0)===0;
+ function releaseCheckbox(row){
+  const input=make('input');
+  const eligible=releaseEligible(row);
+  const id=String(row.ContratacaoId);
+  input.type='checkbox';
+  input.dataset.pc04ReleaseSelect=id;
+  input.dataset.unavailable=String(!eligible);
+  input.disabled=busy||!eligible;
+  input.setAttribute('aria-label','Selecionar contratação '+row.Numero+' de '+row.Prestador);
+  if(!eligible)input.title='A liberação exige contratação aberta, entrada e saída registradas e horários sem aprovação pendente.';
+  input.addEventListener('change',()=>{
+   if(input.checked)releaseSelection.set(id,row);
+   else releaseSelection.delete(id);
+   updateReleaseSelection();
+  });
+  return input;
+ }
+ function releaseAllCheckbox(rows){
+  const input=make('input');
+  input.type='checkbox';
+  input.id='pc04ReleaseAll';
+  input.title='Selecionar todas as contratações elegíveis da página';
+  input.setAttribute('aria-label',input.title);
+  input.addEventListener('change',()=>{
+   releaseSelection.clear();
+   if(input.checked)for(const row of rows.filter(releaseEligible))releaseSelection.set(String(row.ContratacaoId),row);
+   updateReleaseSelection();
+  });
+  return input;
+ }
+ function closeRelease(force=false){
+  if(releaseRequest&&!force)return;
+  releaseRequest?.abort();
+  releaseRequest=undefined;
+  if(releaseDialog.open)releaseDialog.close();
+  releaseDialog.replaceChildren();
+  if(!force)(content.querySelector('#pc04ReleaseSelected:not(:disabled)')||content.querySelector('.pc04-refresh'))?.focus({preventScroll:true});
+ }
+ releaseDialog.addEventListener('cancel',event=>{event.preventDefault();closeRelease();});
+ const releaseCents=value=>BigInt(money(String(value)).replace('.',''));
+ const releaseAmount=cents=>'R$ '+(cents/100n).toLocaleString('pt-BR')+','+String(cents%100n).padStart(2,'0');
+ const releaseTime=value=>displayDate(value.slice(0,10))+' '+value.slice(11,16);
+ const releaseIdentity=row=>'#'+row.Numero+' · '+row.Prestador;
+ function releaseTable(headers,values){
+  const wrap=make('div'),table=make('table'),head=table.createTHead().insertRow(),body=table.createTBody();
+  wrap.className='pc04-release-table';
+  wrap.tabIndex=0;
+  wrap.setAttribute('role','region');
+  wrap.setAttribute('aria-label','Contratações do lote');
+  for(const label of headers){const cell=make('th',label);cell.scope='col';head.append(cell);}
+  for(const valuesRow of values){
+   const row=body.insertRow();
+   const name=make('th',valuesRow[0]);
+   name.scope='row';
+   row.append(name);
+   for(const value of valuesRow.slice(1))row.insertCell().textContent=value;
+  }
+  wrap.append(table);
+  return wrap;
+ }
+ function previewRelease(){
+  if(busy||!releaseSelection.size||!catalog?.podeOperar||host?.hidden)return;
+  if(JSON.stringify(draftFilters())!==JSON.stringify(filters)){
+   message.textContent='Aplique os filtros alterados antes de conferir a liberação.';
+   return;
+  }
+  message.textContent='';
+  const rows=[...releaseSelection.values()];
+  const header=make('header'),title=make('h2','Prévia da liberação');
+  header.className='pc04-dialog-header';
+  title.id='pc04ReleaseTitle';
+  header.append(title);
+  const body=make('div'),summary=make('div'),status=make('p');
+  body.className='pc04-dialog-body';
+  summary.className='pc04-release-total';
+  const total=rows.reduce((sum,row)=>sum+releaseCents(row.Valor),0n);
+  summary.append(make('span',rows.length===1?'1 contratação':rows.length+' contratações'),make('span','Total do lote'),make('strong',releaseAmount(total)));
+  status.setAttribute('role','status');
+  body.append(summary,releaseTable(['Contratação / prestador','Depósito','Entrada real','Saída real','Valor'],rows.map(row=>[
+   releaseIdentity(row),row.Deposito,releaseTime(row.EntradaReal),releaseTime(row.SaidaReal),releaseAmount(releaseCents(row.Valor))
+  ])),make('p','Após a liberação, horários, valor e cancelamento ficam bloqueados.'),status);
+  const footer=make('footer'),back=button('Voltar',()=>closeRelease()),confirm=button('Confirmar liberação',submit);
+  footer.className='pc04-dialog-footer';
+  confirm.className='pc04-primary';
+  footer.append(back,confirm);
+  releaseDialog.replaceChildren(header,body,footer);
+  releaseDialog.showModal();
+  back.focus();
+
+  async function submit(){
+   if(busy||!releaseDialog.open||host?.hidden)return;
+   const controller=new AbortController(),revision=epoch;
+   const active=()=>revision===epoch&&!controller.signal.aborted&&!host?.hidden;
+   releaseRequest=controller;
+   lock(true);
+   status.textContent='Verificando autorização…';
+   try{
+    if(window.jettaEnsureRecentMfa)await window.jettaEnsureRecentMfa();
+    if(!active())return;
+    const outcomes=[];
+    let released=0;
+    for(const [index,row]of rows.entries()){
+     status.textContent='Liberando '+(index+1)+' de '+rows.length+'…';
+     try{
+      await api('/api/pc04/contratacoes/'+encodeURIComponent(row.ContratacaoId)+'/conferir',{versao:Number(row.Versao)},controller.signal);
+      if(!active())return;
+      outcomes.push('Liberada');
+      released++;
+     }catch(err){
+      if(!active())return;
+      outcomes.push(err.status?err.message:'Resultado indisponível. Confira a consulta antes de tentar novamente.');
+      if(!err.status||err.status===401||err.status===403)break;
+     }
+    }
+    let refreshError;
+    try{await list(revision);}catch(err){refreshError='Atualize a consulta. '+err.message;}
+    if(!active())return;
+    title.textContent='Resultado da liberação';
+    status.textContent=released+' de '+rows.length+' contratações liberadas.';
+    body.replaceChildren(status,releaseTable(['Contratação / prestador','Depósito','Resultado'],rows.map((row,index)=>[
+     releaseIdentity(row),row.Deposito,outcomes[index]||'Não processada'
+    ])));
+    if(refreshError){body.append(make('p',refreshError));message.textContent=refreshError;}
+    footer.replaceChildren(button('Fechar',()=>closeRelease()));
+    if(released)window.dispatchEvent(new Event('jetta:notifications-refresh'));
+   }catch(err){if(active())status.textContent=err.message;}
+   finally{
+    if(active()){
+     releaseRequest=undefined;
+     lock(false);
+     footer.querySelector('button').focus();
+    }
+   }
+  }
+ }
+ function table(rows,canRelease){
   tableSizeObserver.disconnect();const wrap=make('div');wrap.className='pc04-table';wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label','Lista de contratações');const t=make('table'),head=t.createTHead().insertRow();
+  if(canRelease){const th=make('th');th.scope='col';th.className='pc04-release-select';th.setAttribute('aria-label','Selecionar para liberação');th.append(releaseAllCheckbox(rows));head.append(th);}
   for(const title of ['Contratação / prestador','Depósito / responsável','Serviço','Valor (R$)','Situação','Ações']){const th=make('th',title);th.scope='col';head.append(th);}
-  const body=t.createTBody();for(const r of rows){const tr=body.insertRow();tr.dataset.contract=r.ContratacaoId;const person=tr.insertCell(),name=button(r.Prestador||'—',()=>open(r.ContratacaoId));name.className='pc04-person';person.append(name,make('small','#'+r.Numero+(r.Tipo?' · '+r.Tipo:'')));const depot=tr.insertCell();depot.append(make('span',r.Deposito||'—'),make('small',(r.CentroCusto||'—')+' · '+(r.GestorResponsavel||'—')));const service=tr.insertCell();service.append(make('span',displayDate(r.DataServico)),make('small',r.InicioPrevisto&&r.FimPrevisto?String(r.InicioPrevisto).slice(11,16)+' – '+String(r.FimPrevisto).slice(11,16):'—'));tr.insertCell().textContent='R$ '+displayMoney(r.Valor);const status=tr.insertCell();status.append(statusBadge(r.Status));if(r.HorarioPendenteId)status.append(make('small','Horários em aprovação'));const edit=button('',()=>open(r.ContratacaoId));edit.className='pc04-edit';edit.setAttribute('aria-label','Editar');edit.title='Editar contratação '+r.Numero;edit.append(icon('arrow'));const actions=tr.insertCell();actions.append(edit);const pending=exclusionRequests.find(e=>String(e.ContratacaoId)===String(r.ContratacaoId)),ex=button(pending?(canExclude?'Analisar e excluir':'Exclusão solicitada'):canExclude?'Excluir':'Solicitar exclusão',()=>openExclusion(r,pending));ex.className=canExclude?'pc04-exclusion-danger':'pc04-exclusion-request';ex.dataset.unavailable=String(!!pending&&!canExclude);ex.disabled=!!pending&&!canExclude;actions.append(ex);if(pending)status.append(make('small','Solicitação de exclusão pendente'));}
-  if(!rows.length){const cell=body.insertRow().insertCell();cell.colSpan=6;cell.className='pc04-empty';cell.textContent=Object.keys(filters).length?'Nenhuma contratação encontrada para os filtros informados.':'Nenhuma contratação neste acesso.';}
+  const body=t.createTBody();for(const r of rows){const tr=body.insertRow();tr.dataset.contract=r.ContratacaoId;
+   if(canRelease){const selection=tr.insertCell();selection.className='pc04-release-select';selection.append(releaseCheckbox(r));}
+   const person=tr.insertCell(),name=button(r.Prestador||'—',()=>open(r.ContratacaoId));name.className='pc04-person';person.append(name,make('small','#'+r.Numero+(r.Tipo?' · '+r.Tipo:'')));const depot=tr.insertCell();depot.append(make('span',r.Deposito||'—'),make('small',(r.CentroCusto||'—')+' · '+(r.GestorResponsavel||'—')));const service=tr.insertCell();service.append(make('span',displayDate(r.DataServico)),make('small',r.InicioPrevisto&&r.FimPrevisto?String(r.InicioPrevisto).slice(11,16)+' – '+String(r.FimPrevisto).slice(11,16):'—'));tr.insertCell().textContent='R$ '+displayMoney(r.Valor);const status=tr.insertCell();status.append(statusBadge(r.Status));if(r.HorarioPendenteId)status.append(make('small','Horários em aprovação'));const edit=button('',()=>open(r.ContratacaoId));edit.className='pc04-edit';edit.setAttribute('aria-label','Editar');edit.title='Editar contratação '+r.Numero;edit.append(icon('arrow'));const actions=tr.insertCell();actions.append(edit);const pending=exclusionRequests.find(e=>String(e.ContratacaoId)===String(r.ContratacaoId)),ex=button(pending?(canExclude?'Analisar e excluir':'Exclusão solicitada'):canExclude?'Excluir':'Solicitar exclusão',()=>openExclusion(r,pending));ex.className=canExclude?'pc04-exclusion-danger':'pc04-exclusion-request';ex.dataset.unavailable=String(!!pending&&!canExclude);ex.disabled=!!pending&&!canExclude;actions.append(ex);if(pending)status.append(make('small','Solicitação de exclusão pendente'));}
+  if(!rows.length){const cell=body.insertRow().insertCell();cell.colSpan=head.cells.length;cell.className='pc04-empty';cell.textContent=Object.keys(filters).length?'Nenhuma contratação encontrada para os filtros informados.':'Nenhuma contratação neste acesso.';}
   wrap.append(t);tableSizeObserver.observe(t);return wrap;
  }
  async function list(revision){
+  clearReleaseSelection();
   const query=new URLSearchParams(filters);if(pageCursor)query.set('antes',pageCursor);const data=await api('/api/pc04/contratacoes'+(query.size?'?'+query:''));const exclusions=await api('/api/pc04/exclusoes-pendentes');if(revision!==epoch)return;exclusionRequests=exclusions.registros||[];canExclude=exclusions.podeExcluir===true;canRejectExclusion=exclusions.podeRecusar===true;let queue=null;if(catalog.podeAprovarHorarios===true)queue=await api('/api/pc04/horarios-pendentes');if(revision!==epoch)return;content.replaceChildren();const intro=make('p','Consulte os serviços e acompanhe cada contratação.');intro.className='pc04-intro';content.append(intro);if(canExclude&&exclusionRequests.length)content.append(exclusionQueue());if(queue?.registros?.length)content.append(approvalQueue(queue.registros));if(!catalog.podeOperar)content.append(make('p','Consulta financeira: somente contratações liberadas.'));
-  const toolbar=make('div');toolbar.className='pc04-toolbar';const actions=make('div');actions.className='pc04-filter-actions';actions.append(exportMenu());if(catalog.podeOperar){const create=button('Nova contratação',createDialog);create.prepend(icon('plus'));create.className='pc04-primary';actions.append(create);}toolbar.append(make('p','Serviços contratados, do agendamento à liberação.'),actions);content.append(toolbar);
+  const canRelease=catalog.podeOperar===true&&data.podeOperar!==false;
+  const toolbar=make('div');toolbar.className='pc04-toolbar';const actions=make('div');actions.className='pc04-filter-actions';actions.append(exportMenu());if(canRelease){const release=button('',previewRelease);release.id='pc04ReleaseSelected';actions.append(release);}if(catalog.podeOperar){const create=button('Nova contratação',createDialog);create.prepend(icon('plus'));create.className='pc04-primary';actions.append(create);}toolbar.append(make('p','Serviços contratados, do agendamento à liberação.'),actions);content.append(toolbar);
   const rows=data.registros||[],counts=make('div');counts.className='pc04-page-counts';for(const [key,label]of [['ABERTA','Abertas'],['LIBERADA','Liberadas'],['CANCELADA','Canceladas']]){const count=button('',()=>{filterDraft.situacao=filters.situacao===key?'':key;applyFilters();});count.setAttribute('aria-pressed',String(filters.situacao===key));const dot=make('span');dot.className='pc04-dot '+key.toLowerCase();count.append(dot,make('b',rows.filter(r=>r.Status===key).length),document.createTextNode(label));counts.append(count);}const note=make('span',rows.length+' contratações nesta página');note.className='pc04-count-note';counts.append(note);content.append(counts);
-  const surface=make('div');surface.className='pc04-list-surface';surface.append(filtersBar(),table(rows));const pages=make('div');pages.className='pc04-pagination';pages.append(make('span',rows.length+' contratações nesta página'));if(pageCursor)pages.append(button('Primeira página',()=>paginate(null)));if(data.proximaPagina)pages.append(button('Próxima página',()=>paginate(String(data.proximaPagina))));const refresh=button('Atualizar consulta',()=>load());refresh.className='pc04-refresh';pages.append(refresh);surface.append(pages);content.append(surface);
+  const surface=make('div');surface.className='pc04-list-surface';surface.append(filtersBar(canRelease),table(rows,canRelease));const pages=make('div');pages.className='pc04-pagination';pages.append(make('span',rows.length+' contratações nesta página'));if(pageCursor)pages.append(button('Primeira página',()=>paginate(null)));if(data.proximaPagina)pages.append(button('Próxima página',()=>paginate(String(data.proximaPagina))));const refresh=button('Atualizar consulta',()=>load());refresh.className='pc04-refresh';pages.append(refresh);surface.append(pages);content.append(surface);
+  updateReleaseSelection();
  }
- async function load(){const restore=detailRoute();if(dialog.open)closeDialog(true,true);clearTimeout(filterTimer);filterDraft={...filters};pc05=false;const revision=++epoch;pageCursor=null;record=null;detail.replaceChildren();content.replaceChildren();message.textContent='Consultando contratações...';lock(true);try{const c=await api('/api/pc04/catalogo');if(revision!==epoch)return;catalog=c;try{pc05=(await api('/api/pc05/status')).pc05===true;}catch{pc05=false;}if(revision!==epoch)return;await list(revision);if(revision===epoch)message.textContent='';}catch(err){if(revision===epoch)message.textContent=err.message;}finally{if(revision===epoch){writing=false;lock(false);}}if(restore&&revision===epoch&&catalog&&host&&!host.hidden)await open(restore.id,restore.tab);}
+ async function load(){const restore=detailRoute();if(dialog.open)closeDialog(true,true);closeRelease(true);clearReleaseSelection();clearTimeout(filterTimer);filterDraft={...filters};pc05=false;const revision=++epoch;pageCursor=null;record=null;detail.replaceChildren();content.replaceChildren();message.textContent='Consultando contratações...';lock(true);try{const c=await api('/api/pc04/catalogo');if(revision!==epoch)return;catalog=c;try{pc05=(await api('/api/pc05/status')).pc05===true;}catch{pc05=false;}if(revision!==epoch)return;await list(revision);if(revision===epoch)message.textContent='';}catch(err){if(revision===epoch)message.textContent=err.message;}finally{if(revision===epoch){writing=false;lock(false);}}if(restore&&revision===epoch&&catalog&&host&&!host.hidden)await open(restore.id,restore.tab);}
  async function paginate(cursor){clearTimeout(filterTimer);if(busy||!catalog)return;const revision=++epoch;pageCursor=cursor;record=null;detail.replaceChildren();lock(true);message.textContent='Consultando contratações...';try{await list(revision);if(revision===epoch)message.textContent='Página atualizada.';}catch(err){if(revision===epoch)message.textContent=err.message;}finally{if(revision===epoch){writing=false;lock(false);}}}
  async function open(id,tab='resumo'){if(busy)return;clearTimeout(filterTimer);activeTab=Object.hasOwn(tabLabels,tab)?tab:'resumo';saveDetailRoute(id,activeTab);record=null;detail.replaceChildren();const revision=++epoch;openDialog('Carregando contratação…');dialogTabs.hidden=true;message.textContent='Consultando contratação...';lock(true);try{const data=await api('/api/pc04/contratacoes/'+encodeURIComponent(id));if(revision!==epoch)return;renderDetail(data);message.textContent='';}catch(err){if(revision===epoch){closeDialog(true);message.textContent=err.message;}}finally{if(revision===epoch){writing=false;lock(false);}}}
  function renderDetail(data){record=data.registro;const r=record;detail.replaceChildren();detail.append(make('h3','Contratação '+r.Numero));const summary=make('dl');summary.className='pc04-summary';for(const [label,value]of [['Prestador',r.Prestador],['Depósito',r.Deposito],['Atividade',r.Tipo],['Situação',r.Status],['Data do serviço',displayDate(r.DataServico)],['Previsto',displayTime(r.InicioPrevisto)+' → '+displayTime(r.FimPrevisto)],['Real',displayTime(r.EntradaReal)+' → '+displayTime(r.SaidaReal)],['Valor combinado (R$)',displayMoney(r.Valor)],['Valor liberado (R$)',displayMoney(r.ValorLiberado)],['Gestor responsável',r.GestorResponsavel||r.GestorResponsavelId||'—'],['Criador',r.CriadoPor],['Conferente',r.ConferidoPor??'—'],['Liberação',displayTime(r.LiberadoEmUtc)]]){const dd=make('dd');if(label==='Situação')dd.append(statusBadge(r.Status));else dd.textContent=String(value??'—');summary.append(make('dt',label),dd);}detail.append(summary);
@@ -347,8 +523,8 @@
  }
  const writeAction=(action,body,success)=>record&&write('/api/pc04/contratacoes/'+encodeURIComponent(record.ContratacaoId)+'/'+action,{versao:Number(record.Versao),...body},success);
  async function write(url,body,success){if(busy)return;writing=true;const revision=epoch;lock(true);message.textContent='Verificando autorização...';let saved=false;try{if(window.jettaEnsureRecentMfa)await window.jettaEnsureRecentMfa();if(revision!==epoch)return;const result=await api(url,body);saved=true;window.dispatchEvent(new Event('jetta:notifications-refresh'));if(revision!==epoch)return;if(url==='/api/pc04/contratacoes')pageCursor=null;await list(revision);if(revision!==epoch)return;const data=await api('/api/pc04/contratacoes/'+encodeURIComponent(result.resultado.ContratacaoId));if(revision!==epoch)return;renderDetail(data);message.textContent=typeof success==='function'?success(result.resultado):success;}catch(err){if(revision===epoch)message.textContent=(saved?'Operação salva; atualize a consulta. ':'Operação recusada: ')+err.message;}finally{if(revision===epoch){writing=false;lock(false);}}}
- window.addEventListener('jetta:auth',e=>{closeExclusion(true);exclusionRequests=[];canExclude=false;canRejectExclusion=false;closeDialog(true,!!e.detail&&(!account||String(account.id)===String(e.detail.id)));clearTimeout(filterTimer);account=e.detail||null;filters={};filterDraft={};pc05=false;epoch++;catalog=null;record=null;pageCursor=null;busy=false;content.replaceChildren();detail.replaceChildren();message.textContent='';});
- const host=document.getElementById('pc04Page');if(host)new MutationObserver(()=>{if(host.hidden){closeExclusion(true);closeDialog(true);clearTimeout(filterTimer);epoch++;busy=false;}}).observe(host,{attributes:true,attributeFilter:['hidden']});
+ window.addEventListener('jetta:auth',e=>{closeRelease(true);clearReleaseSelection();closeExclusion(true);exclusionRequests=[];canExclude=false;canRejectExclusion=false;closeDialog(true,!!e.detail&&(!account||String(account.id)===String(e.detail.id)));clearTimeout(filterTimer);account=e.detail||null;filters={};filterDraft={};pc05=false;epoch++;catalog=null;record=null;pageCursor=null;busy=false;content.replaceChildren();detail.replaceChildren();message.textContent='';});
+ const host=document.getElementById('pc04Page');if(host)new MutationObserver(()=>{if(host.hidden){closeRelease(true);clearReleaseSelection();closeExclusion(true);closeDialog(true);clearTimeout(filterTimer);epoch++;busy=false;}}).observe(host,{attributes:true,attributeFilter:['hidden']});
 
  window.addEventListener('jetta:pc04',load);mount();
 })();

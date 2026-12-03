@@ -44,12 +44,17 @@ export const scope=(actor,user,alias='c')=>user.admin?'1=1':`EXISTS(SELECT 1 FRO
 // Financial permission grants the released view only inside assigned depots.
 const visibility=(actor,user)=>user.finance&&!user.admin?`(${scope(actor,user)} AND (${user.operational?'1=1':"c.Status='LIBERADA'"}))`:scope(actor,user);
 export const responsibleScope=branch=>`((${roleSql('u.UsuarioId','ADMIN')} AND u.Perfil='ADMIN') OR ((${roleSql('u.UsuarioId','GESTOR')} OR ${roleSql('u.UsuarioId','COORDENADOR')}) AND EXISTS(SELECT 1 FROM Seguranca.UsuarioDeposito rf WHERE rf.UsuarioId=u.UsuarioId AND rf.DepositoId=${branch} AND rf.RevogadoEmUtc IS NULL)))`;
+const pendingHoursMatch="hs.ContratacaoId=c.ContratacaoId AND hs.Status='PENDENTE'";
+const readyForRelease='PRONTAS_PARA_LIBERAR';
+const readyForReleasePredicate=`c.Status='ABERTA' AND c.EntradaReal IS NOT NULL AND c.SaidaReal IS NOT NULL
+ AND c.PagoEmUtc IS NULL AND c.LiberacaoBloqueada=0
+ AND NOT EXISTS(SELECT 1 FROM Operacao.ContratacaoHorarioSolicitacao hs WHERE ${pendingHoursMatch})`;
 const columns=`c.ContratacaoId,c.Numero,c.DepositoId,c.PrestadorId,c.TipoServicoId,p.Nome Prestador,f.Nome Deposito,f.CentroCusto,t.Nome Tipo,
  CONVERT(varchar(10),c.DataServico,23) DataServico,CONVERT(varchar(16),c.InicioPrevisto,126) InicioPrevisto,CONVERT(varchar(16),c.FimPrevisto,126) FimPrevisto,
  CONVERT(varchar(16),c.EntradaReal,126) EntradaReal,CONVERT(varchar(16),c.SaidaReal,126) SaidaReal,c.EntradaOrigem,c.SaidaOrigem,
  CONVERT(varchar(40),c.Valor) Valor,c.Status,c.Versao,c.GestorResponsavelId,g.Nome GestorResponsavel,c.CriadoPor,c.ConferidoPor,CONVERT(varchar(23),c.CriadoEmUtc,126) CriadoEmUtc,
  CONVERT(varchar(23),c.LiberadoEmUtc,126) LiberadoEmUtc,CONVERT(varchar(40),c.ValorLiberado) ValorLiberado,CONVERT(varchar(23),c.PagoEmUtc,126) PagoEmUtc,c.LiberacaoBloqueada,
- (SELECT TOP(1) hs.SolicitacaoId FROM Operacao.ContratacaoHorarioSolicitacao hs WHERE hs.ContratacaoId=c.ContratacaoId AND hs.Status='PENDENTE') HorarioPendenteId`;
+ (SELECT TOP(1) hs.SolicitacaoId FROM Operacao.ContratacaoHorarioSolicitacao hs WHERE ${pendingHoursMatch}) HorarioPendenteId`;
 const joins=' JOIN Cadastro.Prestador p ON p.PrestadorId=c.PrestadorId JOIN Cadastro.Deposito f ON f.DepositoId=c.DepositoId JOIN Cadastro.TipoServico t ON t.TipoServicoId=c.TipoServicoId JOIN Seguranca.Usuario g ON g.UsuarioId=c.GestorResponsavelId';
 export async function record(db,actor,user,id,write=false){
  const row=(await db.query(`SELECT ${columns} FROM Operacao.Contratacao c${write?' WITH(UPDLOCK,HOLDLOCK)':''}${joins} WHERE c.ContratacaoId=${identifier(id)} AND ${write?scope(actor,user):visibility(actor,user)}`))[0];
@@ -101,7 +106,13 @@ function listFilters(filters){
   else if(key==='fim')predicates.push("c.DataServico<='"+date(value)+"'");
   else if(key==='dataServico')predicates.push("c.DataServico='"+date(value)+"'");
   else if(key==='valor')predicates.push('c.Valor='+money(value.replace(',','.')));
-  else if(key==='situacao'){if(!['ABERTA','LIBERADA','CANCELADA'].includes(value))fail('FILTRO_INVALIDO');predicates.push("c.Status='"+value+"'");}
+  else if(key==='situacao'){
+   if(value===readyForRelease)predicates.push(readyForReleasePredicate);
+   else{
+    if(!['ABERTA','LIBERADA','CANCELADA'].includes(value))fail('FILTRO_INVALIDO');
+    predicates.push("c.Status='"+value+"'");
+   }
+  }
   else{if(value.length>150||value.includes('\0'))fail('FILTRO_INVALIDO');const column={prestador:'p.Nome',deposito:'f.Nome',centroCusto:'f.CentroCusto',gestor:'g.Nome'}[key];predicates.push('CHARINDEX('+s(value,150)+','+column+' COLLATE Latin1_General_100_CI_AI)>0');}
  }
  if(filters.inicio?.trim()&&filters.fim?.trim()&&filters.inicio.trim()>filters.fim.trim())fail('PERIODO_FILTRO_INVALIDO');
@@ -128,7 +139,13 @@ export async function exportData(cfg,actor,filters={},maxRows=100000){
   if(filters.depositoIds?.trim())depotName=(await db.query(`SELECT f.DepositoId,f.Nome FROM Cadastro.Deposito f WHERE f.DepositoId IN(${depositIds(filters.depositoIds).join(',')}) AND ${scope(actor,user,'f')} ORDER BY f.Nome,f.DepositoId`)).map(r=>r.Nome).join(', ')||'Nenhum depósito autorizado';
   const used=Object.fromEntries(Object.entries(filters).map(([key,value])=>[key,value.trim()]).filter(([,value])=>value));
   const labels={numero:'Número',prestador:'Prestador',deposito:'Depósito',depositoId:'Depósito',depositoIds:'Depósitos',centroCusto:'Centro de custo',gestor:'Gestor responsável',dataServico:'Data do serviço',inicio:'Serviço desde',fim:'Serviço até',valor:'Valor (R$)',situacao:'Situação'};
-  const filtrosTexto=Object.entries(used).map(([key,value])=>labels[key]+': '+(['depositoId','depositoIds'].includes(key)?(depotName||'ID '+value):['dataServico','inicio','fim'].includes(key)?value.split('-').reverse().join('/'):value)).join('; ')||'Todos os registros autorizados, sem filtros adicionais';
+  const filtrosTexto=Object.entries(used).map(([key,value])=>{
+   let text=value;
+   if(['depositoId','depositoIds'].includes(key))text=depotName||'ID '+value;
+   else if(['dataServico','inicio','fim'].includes(key))text=value.split('-').reverse().join('/');
+   else if(key==='situacao'&&value===readyForRelease)text='Prontas para liberar';
+   return labels[key]+': '+text;
+  }).join('; ')||'Todos os registros autorizados, sem filtros adicionais';
   const cents=registros.reduce((sum,row)=>sum+BigInt(String(row.Valor).replace('.','')),0n),total=String(cents/100n)+'.'+String(cents%100n).padStart(2,'0');
   const instant=cfg.exportNow?cfg.exportNow():new Date(),geradoEmUtc=instant.toISOString();
   const geradoEm=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(instant)+' (Brasília)';

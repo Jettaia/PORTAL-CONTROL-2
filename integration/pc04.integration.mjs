@@ -13,6 +13,7 @@ import {hashToken} from '../src/security.js';
 import {encryptedSecret} from '../src/mfa-b2b.js';
 import {hotp} from '../src/totp.js';
 import {nvarcharLiteral as s} from '../src/auth-db.js';
+import {exportData as exportContracts} from '../src/pc04.js';
 
 
 
@@ -52,6 +53,12 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
   const body={depositoId:1,gestorId:aId,prestadorId:Number(provider),tipoServicoId:1,inicioPrevisto:serviceDay+'T22:00',fimPrevisto:nextDay+'T06:00',valor:'125.50'};
   const post=(cookie,suffix,data)=>call(root+suffix,{cookie,body:data});
   const expectStatus=async(response,status)=>{assert.equal(response.status,status,JSON.stringify(await response.clone().json()));return response.json();};
+  const readyFilter='PRONTAS_PARA_LIBERAR';
+  const readyIds=async(cookie,filters={})=>{
+   const query=new URLSearchParams({situacao:readyFilter,...filters});
+   const list=await expectStatus(await call(root+'?'+query,{cookie}),200);
+   return list.registros.map(record=>String(record.ContratacaoId));
+  };
   await expectStatus(await post(undefined,'',body),401);
   await expectStatus(await post(finance,'',body),403);
   await expectStatus(await post(b,'',body),403);
@@ -83,23 +90,43 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
   await expectStatus(await post(admin,'/'+id+'/previstos',{versao:Number(row.Versao),...planned,fimPrevisto:planned.inicioPrevisto}),400);
   row=(await expectStatus(await post(admin,'/'+id+'/previstos',{versao:Number(row.Versao),inicioPrevisto:serviceDay+'T20:00',fimPrevisto:nextDay+'T06:00'}),200)).resultado;
   assert.equal(row.DataServico,serviceDay);
+  assert.deepEqual(await readyIds(owner),[]);
   await expectStatus(await post(owner,'/'+id+'/conferir',{versao:Number(row.Versao)}),409);
   await expectStatus(await post(finance,'/'+id+'/horarios',{versao:Number(row.Versao),entradaReal:serviceDay+'T22:00',saidaReal:nextDay+'T03:00',motivo:'Registro esquecido'}),403);
   // Inactivation and unlink must not prevent completion of existing agreements.
   await db.query(`UPDATE Cadastro.Prestador SET Ativo=0 WHERE PrestadorId=${provider};UPDATE Cadastro.PrestadorDeposito SET RevogadoEmUtc=SYSUTCDATETIME() WHERE PrestadorId=${provider};UPDATE Cadastro.Deposito SET Ativo=0 WHERE DepositoId=${row.DepositoId};UPDATE Cadastro.TipoServico SET Ativo=0 WHERE TipoServicoId=1;`);
   row=(await expectStatus(await post(owner,'/'+id+'/horarios',{versao:Number(row.Versao),entradaReal:serviceDay+'T22:00',saidaReal:nextDay+'T03:00',motivo:'Registro esquecido'}),200)).resultado;
   assert.equal(row.Valor,'125.50');assert.equal(row.EntradaReal,null);assert.equal(row.HorarioSolicitado,true);
+  assert.deepEqual(await readyIds(owner),[]);
   await expectStatus(await post(owner,'/'+id+'/conferir',{versao:Number(row.Versao)}),409);
   await expectStatus(await post(owner,'/'+id+'/horarios/'+row.HorarioPendenteId+'/decidir',{versao:Number(row.Versao),aprovar:true}),403);
   await expectStatus(await post(owner,'/'+id+'/previstos',{versao:Number(row.Versao),...planned}),409);
   row=(await expectStatus(await post(admin,'/'+id+'/horarios/'+row.HorarioPendenteId+'/decidir',{versao:Number(row.Versao),aprovar:true}),200)).resultado;
+  const otherRow=createdRows[1];
+  await expectStatus(await post(admin,'/'+otherRow.ContratacaoId+'/horarios',{versao:Number(otherRow.Versao),entradaReal:body.inicioPrevisto,saidaReal:body.fimPrevisto,motivo:'Contratação pronta de outro depósito'}),200);
+  const readyScope={depositoId:String(row.DepositoId),inicio:serviceDay,fim:serviceDay};
+  assert.deepEqual(await readyIds(owner,readyScope),[String(id)]);
+  assert.deepEqual(await readyIds(owner,{antes:String(id)}),[]);
+  assert.deepEqual(await readyIds(owner,{inicio:nextDay}),[]);
+  assert.deepEqual(await readyIds(other),[String(otherRow.ContratacaoId)]);
+  assert.deepEqual(await readyIds(finance),[]);
+  const exported=await exportContracts(cfg,Number(row.GestorResponsavelId),{situacao:readyFilter,...readyScope});
+  assert.deepEqual(exported.registros.map(record=>String(record.ContratacaoId)),[String(id)]);
+  assert.match(exported.filtrosTexto,/Prontas para liberar/);
   await expectStatus(await post(owner,'/'+id+'/previstos',{versao:Number(row.Versao),...planned}),409);
   assert.equal((await detail(owner)).registro.DataServico,serviceDay);
   const race=await Promise.all(['130.00','140.00'].map(valor=>post(owner,'/'+id+'/revisar',{versao:Number(row.Versao),valor,motivo:'Correção antes da conferência'})));
   assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);row=(await race.find(r=>r.status===200).json()).resultado;
   assert.equal(row.Status,'ABERTA');assert.equal(row.ValorLiberado,null);
-  row=(await expectStatus(await post(owner,'/'+id+'/conferir',{versao:Number(row.Versao)}),200)).resultado;
+  const reviewedVersion=Number(row.Versao);
+  const staleRelease=await expectStatus(await post(owner,'/'+id+'/conferir',{versao:reviewedVersion-1}),409);
+  assert.equal(staleRelease.erro,'REGISTRO_ALTERADO_ATUALIZE');
+  await expectStatus(await post(other,'/'+id+'/conferir',{versao:reviewedVersion}),404);
+  await expectStatus(await post(finance,'/'+id+'/conferir',{versao:reviewedVersion}),403);
+  row=(await expectStatus(await post(owner,'/'+id+'/conferir',{versao:reviewedVersion}),200)).resultado;
   assert.equal(row.Status,'LIBERADA');assert.equal(row.ValorLiberado,row.Valor);assert.ok(row.LiberadoEmUtc);assert.equal(row.DataServico,body.inicioPrevisto.slice(0,10));assert.equal(Number(row.LiberacaoBloqueada),1);
+  assert.deepEqual(await readyIds(owner),[]);
+  await expectStatus(await post(owner,'/'+id+'/conferir',{versao:reviewedVersion}),409);
   assert.equal((await detail(finance)).registro.Status,'LIBERADA');
   for(const cookie of [owner,admin]){
    await expectStatus(await post(cookie,'/'+id+'/previstos',{versao:Number(row.Versao),...planned}),409);
@@ -108,7 +135,7 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
    await expectStatus(await post(cookie,'/'+id+'/horarios',{versao:Number(row.Versao),entradaReal:serviceDay+'T22:00',saidaReal:nextDay+'T04:00',motivo:'Tentativa após liberação'}),409);
   }
   const wallet=await expectStatus(await call(root,{cookie:finance}),200);assert.ok(wallet.registros.some(r=>String(r.ContratacaoId)===String(id)));
-  const history=await detail(owner);assert.ok(history.eventos.length>=5);
+  const history=await detail(owner);assert.ok(history.eventos.length>=5);assert.equal(history.eventos.filter(event=>event.Acao==='CONFERIR').length,1);
   await db.query(`UPDATE Cadastro.Prestador SET Ativo=1 WHERE PrestadorId=${provider};UPDATE Cadastro.PrestadorDeposito SET RevogadoEmUtc=NULL WHERE PrestadorId=${provider};UPDATE Cadastro.Deposito SET Ativo=1;UPDATE Cadastro.TipoServico SET Ativo=1;`);
   await expectStatus(await post(a,'',body),201);
   // Numbering is per depot (migration36); the earlier race may have been won by B.
