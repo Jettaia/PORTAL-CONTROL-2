@@ -45,7 +45,7 @@ test('FIN03: baixa/anexos/correções HTTP, rollback, concorrência, versão e a
    const r=await call('/api/pc01/usuarios',admin,{nome:name,email:name+'@example.test',funcoes:[role],depositos:depots,ativo:true,senha:password},201);actors[name]={id:r.data.usuarioId,cookie:await login(name+'@example.test')};
   }
   await db.query('UPDATE Seguranca.UsuarioDeposito SET RevogadoEmUtc=SYSUTCDATETIME() WHERE UsuarioId=1');
-  const create=async(depot,day,release=true)=>{let c=(await call('/api/pc04/contratacoes',admin,{depositoId:depot,prestadorId:1,tipoServicoId:1,gestorId:1,dataServico:day,inicioPrevisto:day+'T08:00',fimPrevisto:day+'T12:00',valor:'175.25'},201)).data.resultado;if(release){c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/horarios`,admin,{versao:Number(c.Versao),entradaReal:day+'T08:00',saidaReal:day+'T10:00',motivo:'Dados reais'})).data.resultado;c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/conferir`,admin,{versao:Number(c.Versao)})).data.resultado;}return c;};
+  const create=async(depot,day,release=true)=>{let c=(await call('/api/pc04/contratacoes',admin,{depositoId:depot,prestadorId:1,tipoServicoId:1,gestorId:1,dataServico:day,inicioPrevisto:day+'T08:00',fimPrevisto:day+'T12:00',valor:'175.25',motivo:'Contratação retroativa para teste'},201)).data.resultado;if(release){c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/horarios`,admin,{versao:Number(c.Versao),entradaReal:day+'T08:00',saidaReal:day+'T10:00',motivo:'Dados reais'})).data.resultado;c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/conferir`,admin,{versao:Number(c.Versao)})).data.resultado;}return c;};
   stage('criando contratações');
   const a=await create(1,'2026-11-01'),b=await create(2,'2026-11-02'),missing=await create(1,'2026-11-03'),stale=await create(1,'2026-11-04'),rollback=await create(1,'2026-11-05');
   const root=c=>`/api/financeiro/contratacoes/${c.ContratacaoId}`;
@@ -106,7 +106,19 @@ test('FIN03: baixa/anexos/correções HTTP, rollback, concorrência, versão e a
   assert.equal((await call('/api/financeiro/contratacoes?situacao=PAGO',admin)).data.registros.length,1);
   assert.ok((await db.query(`SELECT PagoEmUtc FROM Operacao.Contratacao WHERE ContratacaoId=${a.ContratacaoId}`))[0].PagoEmUtc);
   const anexo=paid[0].data.anexos[0],download=root(a)+'/anexos/'+anexo.AnexoId;
-  assert.equal((await call(download,actors.gestorA.cookie)).data,Buffer.from(file().conteudoBase64,'base64').toString());await call(download,actors.gestorB.cookie,undefined,404);
+  const signedReceipt=root(a)+'/pagamento/recibo';
+  const original=await call(download,actors.gestorA.cookie);
+  assert.equal(original.data,Buffer.from(file().conteudoBase64,'base64').toString());
+  assert.match(original.headers.get('content-disposition'),/^attachment;/);
+  const opened=await call(signedReceipt,actors.gestorA.cookie);
+  assert.equal(opened.data,original.data);
+  assert.equal(opened.headers.get('content-type'),'application/pdf');
+  assert.match(opened.headers.get('content-disposition'),/^inline;/);
+  assert.equal(opened.headers.get('cache-control'),'no-store');
+  await call(signedReceipt,null,undefined,401);
+  await call(signedReceipt,actors.gestorB.cookie,undefined,404);
+  await call(root(missing)+'/pagamento/recibo',admin,undefined,404);
+  await call(download,actors.gestorB.cookie,undefined,404);
   await call(root(a)+'/pagamento',actors.gestorB.cookie,undefined,404);
   await call(root(a)+'/pagamento',admin,{...payload,arquivo:file('different')},409);
   const cas={baixaId:payment.BaixaId,anexoId:payment.AnexoId};
@@ -119,9 +131,11 @@ test('FIN03: baixa/anexos/correções HTTP, rollback, concorrência, versão e a
   const exchanged=(await call(root(a)+'/pagamento/anexo',actors.financeiro.cookie,{...cas,arquivo:file('corrected')})).data;
   assert.equal(String(exchanged.pagamento.BaixaId),String(payment.BaixaId));assert.equal(exchanged.anexos.length,2);assert.notEqual(String(exchanged.pagamento.AnexoId),String(anexo.AnexoId));
   await call(root(a)+'/pagamento/desfazer',admin,{...cas,motivo:'stale'},409);
-  assert.match((await call(download,admin)).data,/%PDF/);
+  assert.equal((await call(signedReceipt,admin)).data,Buffer.from(file('corrected').conteudoBase64,'base64').toString());
+  assert.equal((await call(download,admin)).data,original.data);
   const undone=(await call(root(a)+'/pagamento/desfazer',admin,{baixaId:payment.BaixaId,anexoId:exchanged.pagamento.AnexoId,motivo:'Confirmação indevida'})).data;
   assert.equal(undone.pagamento,null);assert.equal((await call(root(a),admin)).data.registro.Situacao,'RECIBO_GERADO');assert.equal((await db.query(`SELECT PagoEmUtc FROM Operacao.Contratacao WHERE ContratacaoId=${a.ContratacaoId}`))[0].PagoEmUtc,null);assert.ok(undone.historico.some(e=>e.Acao==='FIN03_DESFAZER'));
+  await call(signedReceipt,admin,undefined,404);
   assert.equal((await call(root(a)+'/recibo',admin)).data.recibo.DataEmissao,ra.DataEmissao);
   await call(root(a)+'/pagamento',admin,payload,409);payload.baixaAnteriorId=payment.BaixaId;
   const race=await Promise.all([call(root(a)+'/pagamento',admin,payload),call(`/api/pc04/contratacoes/${a.ContratacaoId}/revisar`,admin,{versao:Number(a.Versao),valor:'10',motivo:'Concorrência revisão'},409)]);assert.equal(race[0].data.pagamento.Valor,'175.25');assert.equal(Number((await db.query('SELECT COUNT(*) N FROM Financeiro.ContratacaoBaixa'))[0].N),2);

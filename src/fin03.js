@@ -47,4 +47,15 @@ export async function confirm(cfg,actor,token,key,body){
 async function active(db,key,body){const row=(await db.query(paymentSql(key)))[0];if(!row||String(row.BaixaId)!==id(body.baixaId)||String(row.AnexoId)!==id(body.anexoId))fail('REGISTRO_ALTERADO_ATUALIZE',409);return row;}
 export async function undo(cfg,actor,token,key,body){return write(cfg,actor,token,key,async db=>{keys(body,['baixaId','anexoId','motivo']);if(typeof body.motivo!=='string'||!body.motivo.trim()||body.motivo.trim().length>800)fail('MOTIVO_OBRIGATORIO');const previous=await active(db,key,body);await db.query(`UPDATE Financeiro.ContratacaoBaixa SET DesfeitoEmUtc=SYSUTCDATETIME(),DesfeitoPor=${id(actor)},MotivoDesfazimento=${s(body.motivo.trim(),800)} WHERE BaixaId=${id(previous.BaixaId)};UPDATE Operacao.Contratacao SET PagoEmUtc=NULL WHERE ContratacaoId=${id(key)}`);await audit(db,actor,key,'DESFAZER',{baixaId:String(previous.BaixaId),anexoId:String(previous.AnexoId),motivo:body.motivo.trim()});});}
 export async function replace(cfg,actor,token,key,body){return write(cfg,actor,token,key,async db=>{keys(body,['baixaId','anexoId','arquivo']);const previous=await active(db,key,body),f=file(body.arquivo),attachment=await insertFile(db,actor,key,previous.ReciboId,f);await db.query(`UPDATE Financeiro.ContratacaoBaixa SET AnexoId=${id(attachment)} WHERE BaixaId=${id(previous.BaixaId)}`);await audit(db,actor,key,'SUBSTITUIR',{baixaId:String(previous.BaixaId),anexoAnteriorId:String(previous.AnexoId),anexoId:String(attachment)});});}
+export async function signedReceipt(cfg,actor,key){
+ const contractId=id(key);
+ return transaction(cfg,actor,null,false,async(db,user)=>{
+  const row=(await db.query(`SELECT a.Nome,a.Tipo,a.Conteudo FROM Operacao.Contratacao c
+   JOIN Financeiro.ContratacaoBaixa b ON b.ContratacaoId=c.ContratacaoId AND b.DesfeitoEmUtc IS NULL
+   JOIN Financeiro.ContratacaoAnexo a ON a.AnexoId=b.AnexoId AND a.ContratacaoId=c.ContratacaoId AND a.ReciboId=b.ReciboId
+   WHERE c.ContratacaoId=${contractId} AND ${receiptScope(actor,user)}`))[0];
+  if(!row)fail('ANEXO_INDISPONIVEL',404);
+  return row;
+ });
+}
 export async function attachment(cfg,actor,key,attachmentId){id(key);id(attachmentId);return transaction(cfg,actor,null,false,async(db,user)=>{await visible(db,actor,key,user);const row=(await db.query(`SELECT Nome,Tipo,Conteudo FROM Financeiro.ContratacaoAnexo WHERE AnexoId=${id(attachmentId)} AND ContratacaoId=${id(key)}`))[0];if(!row)fail('ANEXO_INDISPONIVEL',404);return row;});}

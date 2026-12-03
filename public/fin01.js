@@ -76,7 +76,13 @@
    const status=el('td'),badge=statusBadge(row.Situacao);status.append(badge);tr.append(status);
    const td=el('td'),button=el('button',undefined,'fin01-detail-button');button.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>';button.type='button';button.setAttribute('aria-label','Detalhes da contratação '+row.Numero);button.addEventListener('click',()=>detail(row.ContratacaoId,root));td.append(button);
    const receiptCell=el('td');
-   if(row.ReciboId){const link=el('a','Abrir recibo','fin02-print');link.href='/api/financeiro/contratacoes/'+encodeURIComponent(row.ContratacaoId)+'/recibo/impressao';link.target='_blank';link.rel='noopener';link.setAttribute('aria-label','Abrir recibo da contratação '+row.Numero);receiptCell.append(link);}
+   if(row.Situacao==='PAGO'||row.ReciboId){
+    const link=el('a','Abrir recibo','fin02-print');
+    const receiptPath=row.Situacao==='PAGO'?'/pagamento/recibo':'/recibo/impressao';
+    link.href='/api/financeiro/contratacoes/'+encodeURIComponent(row.ContratacaoId)+receiptPath;
+    link.target='_blank';link.rel='noopener';
+    link.setAttribute('aria-label','Abrir recibo da contratação '+row.Numero);receiptCell.append(link);
+   }
    else if(canOperate){const emit=el('button','Gerar recibo');emit.type='button';emit.setAttribute('aria-label','Gerar recibo da contratação '+row.Numero);emit.addEventListener('click',()=>generateReceipt(row.ContratacaoId,emit,$('fin01Message')));receiptCell.append(emit);}
    else receiptCell.textContent='Ainda não emitido';
    tr.append(receiptCell,td);target.append(tr);

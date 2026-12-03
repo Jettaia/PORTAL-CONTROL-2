@@ -7,10 +7,14 @@ import {chromium} from 'playwright';
 test('FIN01 modelo A: filtros automáticos, toolbar real, recibo oficial, modal e sessão',async()=>{
  const app=express();app.use(express.static('public'));
  app.get('/fixture',(_q,r)=>r.send('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/jc-refinado.css"><link rel="stylesheet" href="/fin01.css"><link rel="stylesheet" href="/fin03-import.css"><link rel="stylesheet" href="/pilot-tokens.css"><link rel="stylesheet" href="/pilot-design.css"><main id="dashboard"><section id="fin01Page" class="view-section panel"></section></main><script src="/fin01.js"></script><script src="/fin03-import.js"></script></html>'));
+ const signedPath='/api/financeiro/contratacoes/3/pagamento/recibo';
+ const signedImage=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVQImWNgAAAAAgAB9HFkpgAAAABJRU5ErkJggg==','base64');
+ app.get(signedPath,(_q,r)=>r.type('png').set('Content-Disposition','inline').send(signedImage));
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));const browser=await chromium.launch({channel:process.platform==='win32'?'msedge':undefined,headless:true});
  try{
  const page=await browser.newPage({viewport:{width:1531,height:764}});page.setDefaultTimeout(2500);const requests=[],errors=[];let operator=true,hold,held,detailError=false;
  const records=[{ContratacaoId:1,Numero:101,Prestador:'Carlos Eduardo Ferreira de Albuquerque',Deposito:'Centro de Distribuição Metropolitano',Tipo:'Carga e descarga de mercadorias',DataServico:'2026-11-09',ValorLiberado:'1250.00',LiberadoEmUtc:'2026-11-10T12:30:00',Situacao:'AGUARDANDO_PAGAMENTO'}, {ContratacaoId:2,Numero:102,Prestador:'Maria Santos',Deposito:'Depósito Norte',Tipo:'Conferência',DataServico:'2026-11-10',ValorLiberado:'280.00',LiberadoEmUtc:'2026-11-11T12:30:00',Situacao:'RECIBO_GERADO',ReciboId:12}];
+ records.push({...records[1],ContratacaoId:3,Numero:103,Prestador:'João Lima',Situacao:'PAGO',ReciboId:13});
  page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/api/financeiro/**',async route=>{const u=new URL(route.request().url());assert.equal(route.request().method(),'GET');
  if(u.pathname.endsWith('/catalogo'))return route.fulfill({json:{depositos:[{DepositoId:1,Nome:'Depósito Norte'}],prestadores:[{PrestadorId:2,Nome:'Maria Santos'}],podeOperar:operator}});
@@ -19,7 +23,16 @@ test('FIN01 modelo A: filtros automáticos, toolbar real, recibo oficial, modal 
  requests.push(u);if(u.searchParams.get('numero')==='999'){held?.();await new Promise(r=>hold=r);}
  return route.fulfill({json:{registros:records.filter(r=>!u.searchParams.get('situacao')||r.Situacao===u.searchParams.get('situacao')),proximaPagina:null,podeOperar:operator}}).catch(()=>{});});
  await page.goto(`http://127.0.0.1:${server.address().port}/fixture`);await page.evaluate(()=>window.dispatchEvent(new Event('jetta:fin01')));await page.locator('#fin01Rows tr[data-contract]').waitFor();
- const status=page.locator('[name=situacao]');await status.selectOption('RECIBO_GERADO');await page.waitForFunction(()=>document.querySelector('#fin01Rows')?.textContent.includes('Maria Santos'));
+ const status=page.locator('[name=situacao]');
+ await status.selectOption('PAGO');
+ const signedLink=page.getByRole('link',{name:'Abrir recibo da contratação 103',exact:true});await signedLink.waitFor();
+ assert.equal(await signedLink.getAttribute('href'),signedPath);
+ const [popup]=await Promise.all([page.waitForEvent('popup'),signedLink.click()]);
+ await popup.waitForLoadState();
+ assert.equal(new URL(popup.url()).pathname,signedPath);
+ await popup.locator('img').waitFor();
+ await popup.close();
+ await status.selectOption('RECIBO_GERADO');await page.waitForFunction(()=>document.querySelector('#fin01Rows')?.textContent.includes('Maria Santos'));
  assert.equal(requests.at(-1).searchParams.get('situacao'),'RECIBO_GERADO');assert.equal(await page.locator('#fin01Rows tr[data-contract]').count(),1);
  for(const [name,value]of [['depositoId','1'],['prestadorId','2'],['inicio','2026-11-01'],['fim','2026-11-12']]){const count=requests.length,response=page.waitForResponse(r=>new URL(r.url()).searchParams.get(name)===value);const input=page.locator(`[name=${name}]`);if(name.endsWith('Id'))await input.selectOption(value);else await input.fill(value);await response;assert.ok(requests.length>count);assert.equal(requests.at(-1).searchParams.get(name),value);}
  await page.locator('[name=numero]').fill('102');await page.waitForResponse(r=>new URL(r.url()).searchParams.get('numero')==='102');
