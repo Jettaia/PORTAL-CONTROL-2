@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import odbc from 'odbc';
 import {exportData} from '../src/pc04.js';
 import {contractReportPdf,contractReportHtml} from '../src/pc04-export-pdf.js';
+import {contractsWorkbook} from '../src/pc04-export-xlsx.js';
 import {PlanningError} from '../src/b3.js';
 
 test('PC04 exporta mais de uma página, soma valores e identifica filtros',async t=>{
@@ -13,6 +14,60 @@ test('PC04 exporta mais de uma página, soma valores e identifica filtros',async
  const result=await exportData({exportNow:()=>new Date('2026-11-09T12:00:00Z')},1,{depositoId:'1',situacao:'LIBERADA'});
  assert.equal(result.quantidade,205);assert.equal(result.registros.length,205);assert.equal(result.total,'256.25');assert.match(result.filtrosTexto,/Floripa/);assert.match(result.filtrosTexto,/LIBERADA/);assert.match(result.geradoEm,/09\/11\/2026/);assert.match(result.geradoEm,/09:00/);assert.equal(queue.length,0);assert.equal(writes,0);assert.equal(commits,1);
 });
+
+const exportRow = {Prestador:'Prestador de teste',Deposito:'Floripa',DataServico:'2026-11-09'};
+const cancelled = {...exportRow,Numero:3,Valor:'75.50',Status:'CANCELADA'};
+
+function stubExportRows(t, rows) {
+ const queue = [[], [{UsuarioId:1,Adm:1}], rows];
+ t.mock.method(odbc, 'connect', async () => ({
+  query: async () => queue.shift(),
+  beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, close: async () => {},
+ }));
+}
+
+test('PDF e Excel exibem a contratação cancelada com seu valor e a deixam fora do total', {timeout:60000}, async t=>{
+ stubExportRows(t, [
+  {...exportRow,Numero:1,Valor:'120.00',Status:'ABERTA'},
+  {...exportRow,Numero:2,Valor:'150.25',Status:'LIBERADA'},
+  cancelled,
+ ]);
+ const report = await exportData({}, 1);
+
+ await t.test('Excel', () => {
+  const xlsx = contractsWorkbook(report).toString('utf8'); // O gerador armazena o XML da planilha sem compressão.
+  assert.match(xlsx, /Quantidade: 3/);
+  assert.match(xlsx, /<c r="H8"[^>]*><v>75\.50<\/v><\/c><c r="I8"[^>]*><is><t[^>]*>CANCELADA<\/t>/);
+  const total = xlsx.match(/<c r="H9" s="6"><v>([^<]+)<\/v>/)?.[1];
+  assert.equal(total, '270.25');
+ });
+
+ await t.test('PDF', async () => {
+  const {buffer} = await contractReportPdf(() => report);
+  const {getDocument} = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const task = getDocument({data:new Uint8Array(buffer),useSystemFonts:true});
+  try {
+   const doc = await task.promise;
+   const page = await doc.getPage(1);
+   const {items} = await page.getTextContent();
+   const text = items.map(item => item.str || '').join(' ').replace(/\s+/g, ' ');
+   assert.match(text, /Quantidade: 3/);
+   assert.match(text, /R\$ 75,50 CANCELADA/);
+   assert.match(text, /Total sem canceladas: R\$ 270,25/);
+  } finally {
+   await task.destroy();
+  }
+ });
+});
+
+test('exportação filtrada por canceladas mantém as linhas e totaliza zero', async t=>{
+ stubExportRows(t, [cancelled]);
+ const report = await exportData({}, 1, {situacao:'CANCELADA'});
+ assert.deepEqual(report.registros, [cancelled]);
+ assert.equal(report.quantidade, 1);
+ assert.equal(report.total, '0.00');
+});
+
 test('exportação usa múltiplos depósitos autorizados e descreve nomes',async t=>{
  const queue=[[],[{UsuarioId:1,Adm:0,Gestor:1}],[],[{DepositoId:2,Nome:'Depósito A'},{DepositoId:3,Nome:'Depósito B'}]],sql=[];
  t.mock.method(odbc,'connect',async()=>({query:async q=>{sql.push(q);assert.ok(queue.length);return queue.shift();},beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},close:async()=>{}}));

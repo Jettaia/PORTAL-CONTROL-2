@@ -146,7 +146,11 @@ export async function exportData(cfg,actor,filters={},maxRows=100000){
    else if(key==='situacao'&&value===readyForRelease)text='Prontas para liberar';
    return labels[key]+': '+text;
   }).join('; ')||'Todos os registros autorizados, sem filtros adicionais';
-  const cents=registros.reduce((sum,row)=>sum+BigInt(String(row.Valor).replace('.','')),0n),total=String(cents/100n)+'.'+String(cents%100n).padStart(2,'0');
+  let cents=0n;
+  for(const row of registros){
+   if(row.Status!=='CANCELADA')cents+=BigInt(String(row.Valor).replace('.',''));
+  }
+  const total=String(cents/100n)+'.'+String(cents%100n).padStart(2,'0');
   const instant=cfg.exportNow?cfg.exportNow():new Date(),geradoEmUtc=instant.toISOString();
   const geradoEm=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(instant)+' (Brasília)';
   return {registros,filtros:used,filtrosTexto,geradoEmUtc,geradoEm,quantidade:registros.length,total};
