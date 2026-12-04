@@ -10,6 +10,7 @@ const fail=(code,status=400)=>{throw new PlanningError(code,status);};
 const fields=(body,allowed)=>{if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!allowed.includes(k)))fail('CAMPOS_INVALIDOS');};
 const operator=user=>{if(!canIssueReceipt(user))fail('PERMISSAO_NEGADA',403);};
 const clock=cfg=>cfg.fin02BatchNow?cfg.fin02BatchNow():Date.now();
+const printOrder=new Intl.Collator('pt-BR',{sensitivity:'base',numeric:true});
 function day(value){
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||value<'2000-01-01'||value>'9998-12-31')fail('DATA_INVALIDA');
  const parsed=new Date(value+'T00:00:00Z');if(!Number.isFinite(parsed.getTime())||parsed.toISOString().slice(0,10)!==value)fail('DATA_INVALIDA');return value;
@@ -75,13 +76,24 @@ export async function printMany(cfg,actor,body){
  return transaction(cfg,actor,null,false,async(db,user)=>{
   operator(user);
   // Fetch all snapshots/address fallbacks together, rather than N authorization/ODBC round trips.
-  const rows=await db.query(`SELECT r.ContratacaoId,r.VersaoOrigem,CONVERT(varchar(10),r.DataEmissao,23) DataEmissao,
+  const rows=await db.query(`SELECT r.ContratacaoId,r.VersaoOrigem,r.PrestadorId,p.Nome PrestadorOrdem,
+   CONVERT(varchar(10),r.DataServico,23) DataServico,CONVERT(varchar(10),r.DataEmissao,23) DataEmissao,
    d.Nome Deposito,d.Rua,d.Numero NumeroEndereco,d.Bairro,d.CEP,r.SnapshotJson
    FROM Financeiro.ContratacaoRecibo r JOIN Operacao.Contratacao c ON c.ContratacaoId=r.ContratacaoId
+   JOIN Cadastro.Prestador p ON p.PrestadorId=r.PrestadorId
    JOIN Cadastro.Deposito d ON d.DepositoId=r.DepositoId WHERE c.ContratacaoId IN(${ids.join(',')}) AND ${receiptScope(actor,user)}`);
   if(rows.length!==ids.length)fail('RECIBO_INDISPONIVEL',404);
-  const indexed=new Map(rows.map(row=>[String(row.ContratacaoId),row]));
-  const documents=ids.map(id=>{const row=indexed.get(id),Snapshot=JSON.parse(row.SnapshotJson);for(const key of ['Deposito','Rua','NumeroEndereco','Bairro','CEP'])if(!Object.hasOwn(Snapshot,key))Snapshot[key]=row[key];return renderReceipt({ContratacaoId:row.ContratacaoId,VersaoOrigem:row.VersaoOrigem,DataEmissao:row.DataEmissao,Snapshot});});
+  const receipts=rows.map(row=>{
+   const Snapshot=JSON.parse(row.SnapshotJson);
+   for(const key of ['Deposito','Rua','NumeroEndereco','Bairro','CEP'])if(!Object.hasOwn(Snapshot,key))Snapshot[key]=row[key];
+   return {...row,Snapshot};
+  });
+  receipts.sort((a,b)=>printOrder.compare(a.PrestadorOrdem,b.PrestadorOrdem)
+   ||printOrder.compare(a.PrestadorId,b.PrestadorId)
+   ||a.DataServico.localeCompare(b.DataServico)
+   ||printOrder.compare(a.Snapshot.Numero,b.Snapshot.Numero)
+   ||printOrder.compare(a.ContratacaoId,b.ContratacaoId));
+  const documents=receipts.map(renderReceipt);
   // A network stylesheet also works in a print window inheriting the portal's style-src self CSP.
   const csp="default-src 'none'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
   const html='<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="'+csp+'"><title>Recibos do período</title><link rel="stylesheet" href="'+(cfg.basePath||'')+'/api/financeiro/recibos/estilo.css"></head><body>'+documents.map(doc=>doc.match(/<main class="receipt">[\s\S]*?<\/main>/)[0]).join('\n')+'</body></html>';
