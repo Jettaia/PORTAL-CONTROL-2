@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import {chromium} from 'playwright';
 
-test('Coordenador emite recibo sem receber controles de correção financeira',async()=>{
+test('Recibo e baixa respeitam as capacidades retornadas pela API',async()=>{
  const app=express();app.use(express.static('public'));app.get('/fixture',(_q,res)=>res.send('<!doctype html><main id="dashboard"><section id="fin01Page"></section></main><script src="/fin01.js"></script>'));
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));const browser=await chromium.launch({channel:'msedge',headless:true});
  try{
