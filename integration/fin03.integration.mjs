@@ -44,7 +44,6 @@ test('FIN03: baixa/anexos/correções HTTP, rollback, concorrência, versão e a
   for(const [name,role,depots] of [['gestorA','GESTOR',[1]],['gestorB','GESTOR',[2]],['financeiro','FINANCEIRO',[]]]){
    const r=await call('/api/pc01/usuarios',admin,{nome:name,email:name+'@example.test',funcoes:[role],depositos:depots,ativo:true,senha:password},201);actors[name]={id:r.data.usuarioId,cookie:await login(name+'@example.test')};
   }
-  await db.query('UPDATE Seguranca.UsuarioDeposito SET RevogadoEmUtc=SYSUTCDATETIME() WHERE UsuarioId=1');
   const create=async(depot,day,release=true)=>{let c=(await call('/api/pc04/contratacoes',admin,{depositoId:depot,prestadorId:1,tipoServicoId:1,gestorId:1,dataServico:day,inicioPrevisto:day+'T08:00',fimPrevisto:day+'T12:00',valor:'175.25',motivo:'Contratação retroativa para teste'},201)).data.resultado;if(release){c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/horarios`,admin,{versao:Number(c.Versao),entradaReal:day+'T08:00',saidaReal:day+'T10:00',motivo:'Dados reais'})).data.resultado;c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/conferir`,admin,{versao:Number(c.Versao)})).data.resultado;}return c;};
   stage('criando contratações');
   const a=await create(1,'2026-11-01'),b=await create(2,'2026-11-02'),missing=await create(1,'2026-11-03'),stale=await create(1,'2026-11-04'),rollback=await create(1,'2026-11-05');
@@ -107,19 +106,19 @@ test('FIN03: baixa/anexos/correções HTTP, rollback, concorrência, versão e a
   assert.ok((await db.query(`SELECT PagoEmUtc FROM Operacao.Contratacao WHERE ContratacaoId=${a.ContratacaoId}`))[0].PagoEmUtc);
   const anexo=paid[0].data.anexos[0],download=root(a)+'/anexos/'+anexo.AnexoId;
   const signedReceipt=root(a)+'/pagamento/recibo';
-  const original=await call(download,actors.gestorA.cookie);
+  const original=await call(download,actors.financeiro.cookie);
   assert.equal(original.data,Buffer.from(file().conteudoBase64,'base64').toString());
   assert.match(original.headers.get('content-disposition'),/^attachment;/);
-  const opened=await call(signedReceipt,actors.gestorA.cookie);
+  const opened=await call(signedReceipt,actors.financeiro.cookie);
   assert.equal(opened.data,original.data);
   assert.equal(opened.headers.get('content-type'),'application/pdf');
   assert.match(opened.headers.get('content-disposition'),/^inline;/);
   assert.equal(opened.headers.get('cache-control'),'no-store');
   await call(signedReceipt,null,undefined,401);
-  await call(signedReceipt,actors.gestorB.cookie,undefined,404);
+  await call(signedReceipt,actors.gestorB.cookie,undefined,403);
   await call(root(missing)+'/pagamento/recibo',admin,undefined,404);
-  await call(download,actors.gestorB.cookie,undefined,404);
-  await call(root(a)+'/pagamento',actors.gestorB.cookie,undefined,404);
+  await call(download,actors.gestorB.cookie,undefined,403);
+  await call(root(a)+'/pagamento',actors.gestorB.cookie,undefined,403);
   await call(root(a)+'/pagamento',admin,{...payload,arquivo:file('different')},409);
   const cas={baixaId:payment.BaixaId,anexoId:payment.AnexoId};
   for(const action of ['/desfazer','/anexo'])await call(root(a)+'/pagamento'+action,actors.gestorA.cookie,{...cas,motivo:'erro',arquivo:file()},403);
@@ -155,7 +154,6 @@ test('FIN03: baixa/anexos/correções HTTP, rollback, concorrência, versão e a
   const current=(await call(root(a)+'/pagamento',admin)).data.pagamento;
   const attempt=async suffix=>fetch(origin+root(a)+'/pagamento/anexo',{method:'POST',headers:{Origin:origin,'x-jetta-request':'web','Content-Type':'application/json',Cookie:admin},body:JSON.stringify({baixaId:current.BaixaId,anexoId:current.AnexoId,arquivo:file(suffix)})});
   const correctionRace=await Promise.all([attempt('race1'),attempt('race2')]);assert.deepEqual(correctionRace.map(r=>r.status).sort(),[200,409]);
-  await db.query(`UPDATE Seguranca.UsuarioDeposito SET RevogadoEmUtc=SYSUTCDATETIME() WHERE UsuarioId=${actors.gestorA.id}`);await call(download,actors.gestorA.cookie,undefined,404);await call(root(a)+'/pagamento',actors.gestorA.cookie,undefined,404);
   await call('/api/pc08/pagamentos',admin,{itens:[]},409);
  }finally{if(server)await new Promise(r=>server.close(r));if(db)await db.close();try{if(created){await master.query(`ALTER DATABASE [${database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;DROP DATABASE [${database}]`);assert.equal((await master.query(`SELECT DB_ID('${database}') Id`))[0].Id,null);t.diagnostic('Banco sintético desta execução removido e ausência confirmada');}}finally{await master.close();}}
 });

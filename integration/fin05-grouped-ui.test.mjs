@@ -16,7 +16,7 @@ test('FIN05 agrupado: expandir, paginar, imprimir, filtrar, erros e logout por p
  const app=express();app.use(express.static('public'));const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));let browser;
  try{
   browser=await chromium.launch({channel:process.env.PLAYWRIGHT_CHANNEL||'msedge',headless:true});fs.mkdirSync(evidenceDir,{recursive:true});
-  for(const perfil of ['ADMIN','FINANCEIRO','GESTOR','COORDENADOR']){
+  for(const perfil of ['ADMIN','FINANCEIRO']){
    const context=await browser.newContext({viewport:{width:1440,height:1050}}),page=await context.newPage(),queries=[],errors=[],writes=[];page.setDefaultTimeout(7000);
    let detailError=false,summaryError=false,slow=false,release,summaryPaged=false,exportMode='ok',releaseExport,exportDone;
    const exportQueries=[],downloads=[];page.on('download',download=>downloads.push(download));

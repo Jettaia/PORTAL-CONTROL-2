@@ -22,23 +22,23 @@ test('FIN04: liberação HTTP sem ledger legado, isolamento e fluxo financeiro i
   const admin=await login('admin@example.test'),actors={};
   for(const [name,role,depots] of [['gestorA','GESTOR',[1]],['gestorB','GESTOR',[2]],['financeiro','FINANCEIRO',[]]]){await call('/api/pc01/usuarios',admin,{nome:name,email:name+'@example.test',funcoes:[role],depositos:depots,ativo:true,senha:password},201);actors[name]=await login(name+'@example.test');}
   await db.query('UPDATE Seguranca.UsuarioDeposito SET RevogadoEmUtc=SYSUTCDATETIME() WHERE UsuarioId=1');
-  const create=async(day)=>{let c=(await call('/api/pc04/contratacoes',admin,{depositoId:1,prestadorId:1,tipoServicoId:1,gestorId:1,dataServico:day,inicioPrevisto:day+'T08:00',fimPrevisto:day+'T12:00',valor:'175.25'},201)).data.resultado;c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/horarios`,admin,{versao:Number(c.Versao),entradaReal:day+'T08:00',saidaReal:day+'T10:00',motivo:'Dados reais'})).data.resultado;return c;};
+  const create=async(day)=>{let c=(await call('/api/pc04/contratacoes',admin,{depositoId:1,prestadorId:1,tipoServicoId:1,gestorId:1,dataServico:day,inicioPrevisto:day+'T08:00',fimPrevisto:day+'T12:00',valor:'175.25',motivo:'Contratação de teste'},201)).data.resultado;c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/horarios`,admin,{versao:Number(c.Versao),entradaReal:day+'T08:00',saidaReal:day+'T10:00',motivo:'Dados reais'})).data.resultado;return c;};
   let c=await create('2026-11-01');
   c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/conferir`,admin,{versao:Number(c.Versao)})).data.resultado;
   // Even stale configuration cannot reactivate the retired ledger side effects.
   cfg.pc10=true;let second=await create('2026-11-02');second=(await call(`/api/pc04/contratacoes/${second.ContratacaoId}/conferir`,admin,{versao:Number(second.Versao)})).data.resultado;
   assert.equal(Number((await db.query('SELECT COUNT(*) N FROM Financeiro.PC10Movimento'))[0].N),0);
   const root=`/api/financeiro/contratacoes/${c.ContratacaoId}`;
-  assert.equal((await call(root,actors.gestorA)).data.registro.Situacao,'AGUARDANDO_PAGAMENTO');await call(root,actors.gestorB,undefined,404);
+  assert.equal((await call(root,actors.financeiro)).data.registro.Situacao,'AGUARDANDO_PAGAMENTO');await call(root,actors.gestorA,undefined,403);await call(root,actors.gestorB,undefined,403);
   const receipt=(await call(root+'/recibo',actors.financeiro,{})).data.recibo;
-  const print=await call(root+'/recibo/impressao',actors.gestorA);assert.match(print.data,/Campinas/);await call(root+'/recibo/impressao',actors.gestorB,undefined,404);
+  const print=await call(root+'/recibo/impressao',actors.financeiro);assert.match(print.data,/Campinas/);await call(root+'/recibo/impressao',actors.gestorB,undefined,403);
   const file={nome:'assinado.pdf',tipo:'application/pdf',conteudoBase64:Buffer.from('%PDF-1.4\nassinado\n%%EOF').toString('base64')};
   await call(root+'/pagamento',actors.gestorA,{reciboId:receipt.ReciboId,arquivo:file},403);
   let payment=(await call(root+'/pagamento',actors.financeiro,{reciboId:receipt.ReciboId,arquivo:file,baixaAnteriorId:null})).data.pagamento;
   assert.equal((await call(root,admin)).data.registro.Situacao,'PAGO');assert.equal(payment.DataPagamento,receipt.DataEmissao);
   await call(`/api/pc04/contratacoes/${c.ContratacaoId}/cancelar`,admin,{versao:Number(c.Versao),motivo:'indevido'},409);
   payment=(await call(root+'/pagamento/anexo',admin,{baixaId:payment.BaixaId,anexoId:payment.AnexoId,arquivo:file})).data.pagamento;
-  await call(root+'/anexos/'+payment.AnexoId,actors.gestorA);await call(root+'/anexos/'+payment.AnexoId,actors.gestorB,undefined,404);
+  await call(root+'/anexos/'+payment.AnexoId,actors.financeiro);await call(root+'/anexos/'+payment.AnexoId,actors.gestorB,undefined,403);
   await call(root+'/pagamento/desfazer',actors.financeiro,{baixaId:payment.BaixaId,anexoId:payment.AnexoId,motivo:'Correção de registro'});
   assert.equal((await call(root,admin)).data.registro.Situacao,'RECIBO_GERADO');assert.equal((await call(root+'/recibo',admin,{})).data.recibo.DataEmissao,receipt.DataEmissao);
   for(const route of ['/api/pc08/painel','/api/pc10/painel','/api/pc11/extrato','/api/b51/carteira','/api/final-lab/painel']){const r=await fetch(origin+route,{headers:{Cookie:admin}});assert.equal(r.status,410,route+': '+await r.text());}

@@ -14,8 +14,8 @@ test('FIN01 export inclui todas as páginas, soma valor liberado e aplica escopo
 test('FIN01 export rejeita cursor e filtros inválidos antes de SQL',async()=>{
  for(const q of [{cursor:'abc'},{situacao:'LIBERADA'},{inicio:'2026-02-30'},{inicio:'2026-11-10',fim:'2026-11-09'},{prestadorId:['1','2']},{depositoId:'1 OR 1=1'},{foo:'x'}])await assert.rejects(()=>finance.exportData({},1,q),e=>e.status===400);
 });
-test('FIN01 export nunca trunca e aplica vínculos do gestor',async t=>{
- const queue=[[],[{UsuarioId:2,Gestor:1}],[{ValorLiberado:'1.00'},{ValorLiberado:'1.00'}]],sql=[];
- t.mock.method(odbc,'connect',async()=>({query:async q=>{sql.push(q);return queue.shift();},beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},close:async()=>{}}));
- await assert.rejects(()=>finance.exportData({},2,{},1),e=>e.status===413&&e.message==='EXPORTACAO_MUITOS_REGISTROS');assert.match(sql[2],/UsuarioDeposito/);
+test('FIN01 export rejeita resultados acima do limite',async t=>{
+ const queue=[[],[{UsuarioId:2,Financeiro:1}],[{ValorLiberado:'1.00'},{ValorLiberado:'1.00'}]];
+ t.mock.method(odbc,'connect',async()=>({query:async()=>queue.shift(),beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},close:async()=>{}}));
+ await assert.rejects(()=>finance.exportData({},2,{},1),e=>e.status===413&&e.message==='EXPORTACAO_MUITOS_REGISTROS');
 });

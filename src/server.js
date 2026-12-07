@@ -54,12 +54,19 @@ app.use('/api/final-lab/anexos',express.json({limit:'3mb'}));
 app.use('/api/pc08/pagamentos',express.json({limit:'15mb'}));
 app.use('/api/pc10',express.json({limit:'2mb'}));
 app.use('/api/financeiro/contratacoes',express.json({limit:'7mb'}));
-app.post('/api/financeiro/recibos/importacao/previa',...receiptUploadBody({sameOrigin:(...args)=>sameOrigin(...args),session,authorize:req=>authorizeImport(cfg,req.user.id,req.rawSession)}));
+app.post('/api/financeiro/recibos/importacao/previa',...receiptUploadBody({sameOrigin:(...args)=>sameOrigin(...args),session:financeSession,authorize:req=>authorizeImport(cfg,req.user.id,req.rawSession)}));
 app.use('/api/financeiro/recibos',express.json({limit:'2mb'}));
 app.use(express.json({limit:'8kb'}));
 app.use('/api',rateLimit({windowMs:60000,limit:90,standardHeaders:'draft-7',legacyHeaders:false}));
 const loginLimiter=rateLimit({windowMs:15*60000,limit:12,standardHeaders:'draft-7',legacyHeaders:false});
 app.use((req,res,next)=>{res.set('Cache-Control','no-store');next();});
+function financeSession(req,res,next){
+ return session(req,res,()=>{
+  const {perfil,funcoes=[]}=req.user,roles=[perfil,...funcoes];
+  if(perfil==='ADMIN'||roles.includes('FINANCEIRO')&&!roles.some(role=>role==='COORDENADOR'||role==='GESTOR'))return next();
+  return res.status(403).json({erro:'PERMISSAO_NEGADA'});
+ });
+}
 function authorizedDiagnostic(req,res,next){const a=Buffer.from(cfg.token),b=Buffer.from(req.get('x-diagnostic-token')||'');if(a.length!==b.length||!crypto.timingSafeEqual(a,b))return res.status(401).json({erro:'Nao autorizado'});next();}
 const sameOrigin=(req,res,next)=>{const origin=req.get('origin');const expected=cfg.production?cfg.publicOrigin:`http://${cfg.host}:${cfg.port}`;if(origin!==expected)return res.status(403).json({erro:'Origem nao autorizada'});if(req.get('x-jetta-request')!=='web')return res.status(403).json({erro:'Cabecalho de protecao ausente'});next();};
 async function session(req,res,next){try{const token=parseSessionCookie(req.get('cookie')||'',cfg);if(token)bindSession(token);if(!token)return res.status(401).json({erro:'Login necessario'});const user=await findSession(cfg,token);if(!user)return res.status(401).json({erro:'Sessao invalida ou expirada'});req.user=user;req.rawSession=token;next();}catch(e){emit(cfg,'auth.failure',{errors:safeSqlErrors(e)});console.error('Falha sessao:',safeSqlErrors(e));res.status(503).json(cfg.b34?{erro:'ERRO_TECNICO',referencia:res.getHeader('X-Jetta-Correlation')}:{erro:'Servico indisponivel'});}}
@@ -96,7 +103,7 @@ mountBranchCatalog(app,cfg,{session,sameOrigin});
 mountProviders(app,cfg,{session,sameOrigin});
 mountContracts(app,cfg,{session,sameOrigin});
 mountNotifications(app,cfg,{session,sameOrigin});
-mountFinanceQueue(app,cfg,{session,sameOrigin});
+mountFinanceQueue(app,cfg,{session:financeSession,sameOrigin});
 if(!cfg.fin01){
 mountPayments(app,cfg,{session,sameOrigin});
 mountAdjustments(app,cfg,{session,sameOrigin});

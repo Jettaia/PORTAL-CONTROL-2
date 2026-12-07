@@ -1,7 +1,7 @@
 (()=>{
  const root=document.getElementById('fin05Page');if(!root)return;
  const make=(tag,text,cls,doc=document)=>{const node=doc.createElement(tag);if(text!==undefined)node.textContent=String(text);if(cls)node.className=cls;return node;};
- const allowed=()=>!!window.jettaAccount?.fin01&&[window.jettaAccount?.perfil,...(window.jettaAccount?.funcoes||[])].some(role=>['ADMIN','COORDENADOR','GESTOR','FINANCEIRO'].includes(role));
+ const allowed=()=>!!window.jettaAccount?.fin01&&!root.hidden;
  const money=value=>{const [whole,fraction='00']=String(value??'0.00').split('.');return 'R$ '+whole.replace(/\B(?=(\d{3})+(?!\d))/g,'.')+','+fraction.padEnd(2,'0');};
  const date=value=>value?new Date(value+'Z').toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'}):'—';
  const localDay=value=>value?value.split('-').reverse().join('/'):'—';

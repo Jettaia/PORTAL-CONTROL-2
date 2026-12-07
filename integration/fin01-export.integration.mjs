@@ -44,14 +44,13 @@ test('FIN01 export: Excel/PDF completos, filtros e escopos HTTP/SQL',{skip:proce
   const list=(await call('/api/financeiro/contratacoes',admin)).data;assert.equal(list.registros.length,100);assert.ok(list.proximaPagina);
   const adminFile=(await get('xlsx',admin,'depositoId=1')).buffer;assert.equal(count(adminFile),105);assert.match(sheet(adminFile),/Quantidade: 105/);assert.ok(!sheet(adminFile).includes('<f>'));assert.ok(sheet(adminFile).includes('&lt;b&gt;Texto&lt;/b&gt;'));assert.ok(sheet(adminFile).includes('1286.25'));
   assert.equal(count((await get('xlsx',admin)).buffer),107);assert.equal(count((await get('xlsx',actors.financeiro.cookie)).buffer),107);
-  assert.equal(count((await get('xlsx',actors.gestorA.cookie)).buffer),105);assert.equal(count((await get('xlsx',actors.gestorB.cookie)).buffer),2);
-  const foreign=(await get('xlsx',actors.gestorB.cookie,'depositoId=1&prestadorId=2')).buffer;assert.equal(count(foreign),0);assert.ok(!sheet(foreign).includes('Depósito A'));assert.ok(!sheet(foreign).includes('Texto'));
+  for(const actor of [actors.gestorA,actors.gestorB])for(const format of ['xlsx','pdf'])await get(format,actor.cookie,'',403);
   for(const [state,expected] of [['AGUARDANDO_PAGAMENTO',105],['RECIBO_GERADO',1],['PAGO',1]])assert.equal(count((await get('xlsx',admin,'situacao='+state)).buffer),expected);
   const filters=new URLSearchParams({numero:'3',depositoId:'1',prestadorId:'1',inicio:'2026-11-09',fim:'2026-11-09',situacao:'AGUARDANDO_PAGAMENTO'});assert.equal(count((await get('xlsx',admin,filters.toString())).buffer),1);
   assert.equal(count((await get('xlsx',admin,'inicio=2026-11-08&fim=2026-11-08')).buffer),0);assert.equal(count((await get('xlsx',admin,'numero=99999')).buffer),0);
   for(const query of ['cursor=abc','inicio=2026-02-30','inicio=2026-11-10&fim=2026-11-09','depositoId=1x','situacao=LIBERADA','prestadorId=1&prestadorId=2'])await get('xlsx',admin,query,400);
   const pdf=await get('pdf',admin,'depositoId=1');assert.equal(pdf.buffer.subarray(0,5).toString(),'%PDF-');assert.equal(pdf.headers.get('content-type'),'application/pdf');assert.ok((pdf.buffer.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length>1);
-  const emptyPdf=await get('pdf',actors.gestorB.cookie,'depositoId=1');assert.equal(emptyPdf.buffer.subarray(0,5).toString(),'%PDF-');
+  const emptyPdf=await get('pdf',admin,'numero=99999');assert.equal(emptyPdf.buffer.subarray(0,5).toString(),'%PDF-');
   fs.mkdirSync('artifacts/fin01-export',{recursive:true});fs.writeFileSync('artifacts/fin01-export/financeiro.xlsx',adminFile);fs.writeFileSync('artifacts/fin01-export/financeiro.pdf',pdf.buffer);fs.writeFileSync('artifacts/fin01-export/vazio.pdf',emptyPdf.buffer);
   assert.equal(await snapshot(),before);assert.equal(Number((await db.query('SELECT COUNT(*) N FROM Seguranca.Auditoria'))[0].N),audits);
  }finally{if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}if(db)await db.close();try{if((await master.query(`SELECT DB_ID('${database}') Id`))[0].Id)await master.query(`ALTER DATABASE [${database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;DROP DATABASE [${database}]`);assert.equal((await master.query(`SELECT DB_ID('${database}') Id`))[0].Id,null);}finally{await master.close();}}

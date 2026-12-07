@@ -6,7 +6,13 @@ import {PlanningError} from './b3.js';
 
 const fail=(message,status=400)=>{throw new PlanningError(message,status);};
 export function receiptId(value){if(!['string','number','bigint'].includes(typeof value)||! /^[1-9]\d*$/.test(String(value)))fail('IDENTIFICADOR_INVALIDO');try{return n(value);}catch{fail('IDENTIFICADOR_INVALIDO');}}
-export const canIssueReceipt=user=>user.admin||user.finance||user.coordinator;
+export const canIssueReceipt=user=>user.admin||user.finance&&!user.operational;
+export function financeTransaction(cfg,actor,fn){
+ return transaction(cfg,actor,null,false,async(db,user)=>{
+  if(!canIssueReceipt(user))fail('PERMISSAO_NEGADA',403);
+  return fn(db,user);
+ });
+}
 export const receiptScope=(actor,user)=>user.admin||user.finance&&!user.coordinator?'1=1':`EXISTS(SELECT 1 FROM Seguranca.UsuarioDeposito fd WHERE fd.UsuarioId=${receiptId(actor)} AND fd.DepositoId=c.DepositoId AND fd.RevogadoEmUtc IS NULL)`;
 export const receiptEligible="c.Status='LIBERADA' AND c.ValorLiberado IS NOT NULL AND c.LiberadoEmUtc IS NOT NULL";
 // FIN03 must require this full predicate under the same contract lock before settlement.
@@ -14,7 +20,7 @@ export const receiptEligible="c.Status='LIBERADA' AND c.ValorLiberado IS NOT NUL
 export const receiptCompatible=`r.VersaoOrigem=c.Versao AND r.DepositoId=c.DepositoId AND r.PrestadorId=c.PrestadorId AND r.TipoServicoId=c.TipoServicoId AND r.DataServico=c.DataServico AND r.ValorLiberado=c.ValorLiberado AND r.LiberadoEmUtc=c.LiberadoEmUtc`;
 const readSql=key=>`SELECT r.ReciboId,r.ContratacaoId,r.VersaoOrigem,CONVERT(varchar(10),r.DataEmissao,23) DataEmissao,CONVERT(varchar(23),r.EmitidoEmUtc,126) EmitidoEmUtc,r.EmitidoPor,r.SnapshotJson FROM Financeiro.ContratacaoRecibo r WHERE r.ContratacaoId=${receiptId(key)}`;
 const unpack=row=>{if(!row)fail('RECIBO_INDISPONIVEL',404);const {SnapshotJson,...rest}=row;return {...rest,Snapshot:JSON.parse(SnapshotJson)};};
-export async function read(cfg,actor,key,document=false){receiptId(key);return transaction(cfg,actor,null,false,async(db,user)=>{
+export async function read(cfg,actor,key,document=false){receiptId(key);return financeTransaction(cfg,actor,async(db,user)=>{
  if(!(await db.query(`SELECT c.ContratacaoId FROM Operacao.Contratacao c WHERE c.ContratacaoId=${receiptId(key)} AND ${receiptScope(actor,user)}`)).length)fail('CONTRATACAO_INDISPONIVEL',404);
  if(document){
   const receipt=unpack((await db.query(readSql(key)))[0]);
@@ -33,8 +39,7 @@ export async function issue(cfg,actor,token,key,body,expected=null){
  receiptId(key);if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).length)fail('CAMPOS_INVALIDOS');
  // Use the existing actor/transaction boundary in read mode: PC04 write mode
  // intentionally excludes FINANCEIRO. Financial authorization and lock follow here.
- return transaction(cfg,actor,null,false,async(db,user)=>{
-  if(!canIssueReceipt(user))fail('PERMISSAO_NEGADA',403);
+ return financeTransaction(cfg,actor,async(db,user)=>{
   await assertMfa(db,actor,token,cfg);
   const lock=(await db.query("DECLARE @r int;EXEC @r=sys.sp_getapplock @Resource='JettaControl.PC04',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000;SELECT @r R;"))[0];
   if(!lock||Number(lock.R)<0)fail('OPERACAO_OCUPADA',409);

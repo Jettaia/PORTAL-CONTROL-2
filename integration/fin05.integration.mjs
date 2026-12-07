@@ -26,7 +26,6 @@ test('FIN05: extrato HTTP/SQL real, totais exatos, criação local, pagamento e 
   for(const [name,role,depots] of [['gestorA','GESTOR',[1]],['gestorB','GESTOR',[2]],['financeiro','FINANCEIRO',[]],['coordenadorA','COORDENADOR',[1]],['coordenadorFinanceiroA',['COORDENADOR','FINANCEIRO'],[1]]]){
    const r=await call('/api/pc01/usuarios',admin,{nome:name,email:name+'@example.test',funcoes:Array.isArray(role)?role:[role],depositos:depots,ativo:true,senha:password},201);actors[name]={id:r.data.usuarioId,cookie:await login(name+'@example.test')};
   }
-  await db.query('UPDATE Seguranca.UsuarioDeposito SET RevogadoEmUtc=SYSUTCDATETIME() WHERE UsuarioId=1');
   const endpoint='/api/financeiro/extrato',read=async(cookie=admin,q='')=>(await call(endpoint+q,cookie)).data;
   const exportEndpoint=endpoint+'/exportar.xlsx';
   const workbook=async(cookie=admin,q='',status=200)=>{
@@ -49,7 +48,7 @@ test('FIN05: extrato HTTP/SQL real, totais exatos, criação local, pagamento e 
   await call(endpoint,null,undefined,401);
   assert.deepEqual((await read()).totais,{ValorDevido:'0.00',ValorPago:'0.00',Saldo:'0.00'});
   const create=async(depot,provider,day,value,release=true)=>{
-   let c=(await call('/api/pc04/contratacoes',admin,{depositoId:depot,prestadorId:provider,tipoServicoId:1,gestorId:1,dataServico:day,inicioPrevisto:day+'T08:00',fimPrevisto:day+'T12:00',valor:value},201)).data.resultado;
+   let c=(await call('/api/pc04/contratacoes',admin,{depositoId:depot,prestadorId:provider,tipoServicoId:1,gestorId:1,dataServico:day,inicioPrevisto:day+'T08:00',fimPrevisto:day+'T12:00',valor:value,motivo:'Contratação de teste'},201)).data.resultado;
    if(release){c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/horarios`,admin,{versao:Number(c.Versao),entradaReal:day+'T08:00',saidaReal:day+'T10:00',motivo:'Dados reais'})).data.resultado;c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/conferir`,admin,{versao:Number(c.Versao)})).data.resultado;}
    return c;
   };
@@ -82,31 +81,20 @@ test('FIN05: extrato HTTP/SQL real, totais exatos, criação local, pagamento e 
   const allLinked=await read(admin,groupedQuery+'&somenteMovimentacao=0');assert.equal(allLinked.totalRegistros,4);
   assert.deepEqual(allLinked.prestadores.find(p=>Number(p.PrestadorId)===3),{PrestadorId:3,Prestador:'Zélia sem movimento',CPF:'01234567890',DepositoId:1,Deposito:'Depósito A',QuantidadeContratacoes:0,ValorDevido:'0.00',ValorPago:'0.00',Saldo:'0.00'});
   const emptyPeriod=await read(admin,groupedQuery+'&somenteMovimentacao=0&inicio=2030-01-01');assert.equal(emptyPeriod.totalRegistros,4);assert.ok(emptyPeriod.prestadores.every(p=>p.ValorDevido==='0.00'&&Number(p.QuantidadeContratacoes)===0));
-  const managerGrouped=await read(actors.gestorA.cookie,groupedQuery+'&somenteMovimentacao=0');assert.equal(managerGrouped.totalRegistros,2);assert.ok(managerGrouped.prestadores.every(p=>Number(p.DepositoId)===1));
-  const deniedGrouped=await read(actors.gestorA.cookie,groupedQuery+'&somenteMovimentacao=0&depositoId=2');assert.deepEqual(deniedGrouped.prestadores,[]);assert.deepEqual(deniedGrouped.depositos,[]);assert.equal(deniedGrouped.totalRegistros,0);
   const groupedDay=await read(admin,groupedQuery+'&inicio=2026-10-30&fim=2026-10-30');assert.equal(groupedDay.totalRegistros,2);assert.deepEqual(groupedDay.totais,{ValorDevido:'250.25',ValorPago:'0.00',Saldo:'250.25'});
   for(const cookie of [admin,actors.financeiro.cookie]){const cat=(await call(endpoint+'/catalogo',cookie)).data;assert.equal(cat.depositos.length,2);assert.ok(cat.prestadores.some(p=>Number(p.PrestadorId)===3));}
-  const managerCatalog=(await call(endpoint+'/catalogo',actors.gestorA.cookie)).data;assert.deepEqual(managerCatalog.depositos.map(d=>Number(d.DepositoId)),[1]);assert.ok(!managerCatalog.prestadores.some(p=>Number(p.PrestadorId)===2));
-  for(const name of ['coordenadorA','coordenadorFinanceiroA']){
-   const cookie=actors[name].cookie,scoped=await read(cookie,groupedQuery+'&somenteMovimentacao=0');
-   assert.equal(scoped.totalRegistros,2,name+' only sees own depot, including the zero-movement provider');
-   assert.deepEqual(scoped.prestadores.map(p=>Number(p.PrestadorId)),[1,3]);assert.ok(scoped.prestadores.every(p=>Number(p.DepositoId)===1));
-   assert.deepEqual(scoped.totais,{ValorDevido:'100.10',ValorPago:'100.10',Saldo:'0.00'});assert.deepEqual(scoped.depositos.map(d=>Number(d.DepositoId)),[1]);
-   const cat=(await call(endpoint+'/catalogo',cookie)).data;assert.deepEqual(cat.depositos.map(d=>Number(d.DepositoId)),[1]);assert.deepEqual(cat.prestadores.map(p=>Number(p.PrestadorId)),[1,3]);
-   const outside=await read(cookie,groupedQuery+'&somenteMovimentacao=0&prestadorId=1&depositoId=2');assert.equal(outside.totalRegistros,0);assert.deepEqual(outside.prestadores,[]);assert.deepEqual(outside.depositos,[]);assert.deepEqual(outside.totais,{ValorDevido:'0.00',ValorPago:'0.00',Saldo:'0.00'});
-   const outsideDetails=await read(cookie,'?prestadorId=1&depositoId=2');assert.equal(outsideDetails.totalRegistros,0);assert.deepEqual(outsideDetails.contratacoes,[]);
+  for(const name of ['gestorA','gestorB','coordenadorA','coordenadorFinanceiroA']){
+   const {cookie}=actors[name];
+   for(const path of ['/catalogo',groupedQuery+'&somenteMovimentacao=0','?prestadorId=1&depositoId=2'])await call(endpoint+path,cookie,undefined,403);
+   await workbook(cookie,groupedQuery,403);
+   await pdf(cookie,groupedQuery,403);
   }
   await call(endpoint+'/catalogo',null,undefined,401);
   const initialFile=await workbook(admin,'?agrupamento=deposito');assert.ok(initialFile.sheet.includes('José da Silva'));assert.ok(initialFile.sheet.includes('123.456.789-01'));assert.ok(initialFile.sheet.includes('Depósito A'));assert.ok(initialFile.sheet.includes('Depósito B'));assert.ok(!initialFile.sheet.includes('Zélia sem movimento'));
   const zeroFile=await workbook(admin,'?agrupamento=deposito&somenteMovimentacao=0');assert.ok(zeroFile.sheet.includes('Zélia sem movimento'));assert.ok(zeroFile.sheet.includes('012.345.678-90'));
-  for(const name of ['gestorA','coordenadorA','coordenadorFinanceiroA']){
-   const scopedFile=await workbook(actors[name].cookie,'?agrupamento=deposito&somenteMovimentacao=0');assert.ok(scopedFile.sheet.includes('Depósito A'));assert.ok(scopedFile.sheet.includes('Zélia sem movimento'));assert.ok(!scopedFile.sheet.includes('Depósito B'));assert.ok(!scopedFile.sheet.includes('Maria Santos'));
-   const foreignFile=await workbook(actors[name].cookie,'?agrupamento=deposito&somenteMovimentacao=0&prestadorId=1&depositoId=2');assert.ok(!foreignFile.sheet.includes('Depósito B'));assert.ok(!foreignFile.sheet.includes('José da Silva'));
-  }
   for(const q of ['?pagina=1','?pagina=','?agrupamento=x','?somenteMovimentacao=2','?inicio=2026-02-30','?inicio=2026-11-01&fim=2026-10-01','?prestadorId=1&prestadorId=2','?depositoId=2%20OR%201=1'])await workbook(admin,q,400);
   for(const q of ['?pagina=1','?agrupamento=x','?inicio=2026-02-30'])await pdf(admin,q,400);
-  const scopedPdf=await pdf(actors.coordenadorFinanceiroA.cookie,'?agrupamento=deposito&depositoId=1&prestadorId=1&inicio=2026-10-29&fim=2026-10-29');assert.match(scopedPdf.text,/José da Silva/);assert.match(scopedPdf.text,/Depósito A/);assert.match(scopedPdf.text,/123\.456\.789-01/);assert.match(scopedPdf.text,/100,10/);assert.ok(!scopedPdf.text.includes('Depósito B'));assert.ok(!scopedPdf.text.includes('Maria Santos'));
-  const foreignPdf=await pdf(actors.gestorA.cookie,'?agrupamento=deposito&somenteMovimentacao=0&depositoId=2&prestadorId=1');assert.ok(!foreignPdf.text.includes('Depósito B'));assert.ok(!foreignPdf.text.includes('José da Silva'));assert.match(foreignPdf.text,/0,00/);
+  const scopedPdf=await pdf(actors.financeiro.cookie,'?agrupamento=deposito&depositoId=1&prestadorId=1&inicio=2026-10-29&fim=2026-10-29');assert.match(scopedPdf.text,/José da Silva/);assert.match(scopedPdf.text,/Depósito A/);assert.match(scopedPdf.text,/123\.456\.789-01/);assert.match(scopedPdf.text,/100,10/);assert.ok(!scopedPdf.text.includes('Depósito B'));assert.ok(!scopedPdf.text.includes('Maria Santos'));
   // Revocation removes the unused link but never erases financial history.
   await db.query('UPDATE Cadastro.PrestadorDeposito SET RevogadoEmUtc=SYSUTCDATETIME() WHERE PrestadorId IN(1,3) AND DepositoId=1');
   const revoked=await read(admin,groupedQuery+'&somenteMovimentacao=0');assert.equal(revoked.totalRegistros,3);assert.ok(revoked.prestadores.some(p=>Number(p.DepositoId)===1&&Number(p.PrestadorId)===1));assert.ok(!revoked.prestadores.some(p=>Number(p.PrestadorId)===3));
@@ -115,9 +103,6 @@ test('FIN05: extrato HTTP/SQL real, totais exatos, criação local, pagamento e 
   assert.deepEqual(individual.contratacoes.map(r=>Number(r.ContratacaoId)),[Number(a.ContratacaoId),Number(b.ContratacaoId)]);
   const paid=individual.contratacoes[0];assert.equal(paid.DataServico,'2026-11-01');assert.equal(paid.DataCriacao,'2026-10-30T02:59:59.999');assert.equal(paid.DataPagamento,'2026-10-31T12:34:56.123');assert.equal(paid.CentroCusto,'CC-A');assert.equal(paid.Atividade,'Descarga');assert.equal(paid.ValorPago,'100.10');assert.ok(!Object.hasOwn(paid,'Saldo'));
   assert.equal(individual.contratacoes[1].DataPagamento,null);assert.equal(individual.contratacoes[1].ValorPago,'0.00');
-  assert.deepEqual((await read(actors.gestorA.cookie)).totais,{ValorDevido:'100.10',ValorPago:'100.10',Saldo:'0.00'});
-  assert.deepEqual((await read(actors.gestorB.cookie)).totais,{ValorDevido:'250.25',ValorPago:'0.00',Saldo:'250.25'});
-  for(const q of ['?depositoId=2','?prestadorId=2','?prestadorId=1&depositoId=2']){const denied=await read(actors.gestorA.cookie,q);assert.equal(denied.totalRegistros,0);assert.deepEqual(denied.totais,{ValorDevido:'0.00',ValorPago:'0.00',Saldo:'0.00'});}
   const day=await read(admin,'?inicio=2026-10-30&fim=2026-10-30');assert.deepEqual(day.totais,{ValorDevido:'250.25',ValorPago:'0.00',Saldo:'250.25'});assert.equal(day.totalRegistros,2);
   assert.equal((await read(admin,'?prestadorId=1&depositoId=2&inicio=2026-10-30&fim=2026-10-30')).contratacoes.length,1);
   assert.equal((await read(admin,'?prestadorId=1&inicio=2026-10-29&fim=2026-10-29')).contratacoes.length,1);
@@ -151,7 +136,6 @@ test('FIN05: extrato HTTP/SQL real, totais exatos, criação local, pagamento e 
   await assert.rejects(()=>statementExportData(cfg,1,{},2),e=>e.status===413&&e.message==='EXPORTACAO_MUITOS_REGISTROS');
   await assert.rejects(()=>statementExportData(cfg,1,{depositoId:'1',prestadorId:'1'},1),e=>e.status===413&&e.message==='EXPORTACAO_MUITOS_REGISTROS');
   await assert.rejects(()=>statementExportData(cfg,1,{},0),e=>e.status===400);
-  await db.query(`UPDATE Seguranca.UsuarioDeposito SET RevogadoEmUtc=SYSUTCDATETIME() WHERE UsuarioId=${actors.gestorA.id}`);assert.equal((await read(actors.gestorA.cookie)).totalRegistros,0);
   await db.query(`DELETE Seguranca.UsuarioPerfil WHERE UsuarioId=${actors.gestorB.id};UPDATE Seguranca.Usuario SET Perfil='DIRETORIA' WHERE UsuarioId=${actors.gestorB.id}`);await call(endpoint,actors.gestorB.cookie,undefined,403);
   await db.query(`UPDATE Seguranca.Usuario SET Ativo=0 WHERE UsuarioId=${actors.financeiro.id}`);await call(endpoint,actors.financeiro.cookie,undefined,401);
   assert.ok(open.ContratacaoId); // Open and cancelled fixtures never contributed.

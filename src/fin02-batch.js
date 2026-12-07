@@ -1,6 +1,5 @@
 import crypto from 'node:crypto';
-import {transaction} from './pc04.js';
-import {issue,receiptId,receiptEligible,receiptScope,canIssueReceipt} from './fin02.js';
+import {financeTransaction,issue,receiptId,receiptEligible,receiptScope} from './fin02.js';
 import {renderReceipt} from './fin02-document.js';
 import {assertMfa} from './b4.js';
 import {PlanningError} from './b3.js';
@@ -8,7 +7,6 @@ import {PlanningError} from './b3.js';
 export const printStyle=renderReceipt({DataEmissao:'2000-01-01',Snapshot:{ValorLiberado:'0.00'}}).match(/<style>([\s\S]*?)<\/style>/)[1]+'\n@media print{.receipt{break-after:page;page-break-after:always}.receipt:last-child{break-after:auto;page-break-after:auto}}';
 const fail=(code,status=400)=>{throw new PlanningError(code,status);};
 const fields=(body,allowed)=>{if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!allowed.includes(k)))fail('CAMPOS_INVALIDOS');};
-const operator=user=>{if(!canIssueReceipt(user))fail('PERMISSAO_NEGADA',403);};
 const clock=cfg=>cfg.fin02BatchNow?cfg.fin02BatchNow():Date.now();
 const printOrder=new Intl.Collator('pt-BR',{sensitivity:'base',numeric:true});
 function day(value){
@@ -37,8 +35,7 @@ function decode(cfg,token,actor){
 function total(rows){const sum=rows.reduce((sum,row)=>sum+BigInt(String(row.ValorLiberado).replace('.','')),0n);return (sum/100n)+'.'+String(sum%100n).padStart(2,'0');}
 export async function preview(cfg,actor,query){
  const where=predicates(query);
- return transaction(cfg,actor,null,false,async(db,user)=>{
-  operator(user);
+ return financeTransaction(cfg,actor,async(db,user)=>{
   // No TOP/pagination: preview and signed confirmation cover the entire selected period.
   const rows=await db.query(`SELECT c.ContratacaoId,c.Numero,c.DepositoId,c.PrestadorId,c.TipoServicoId,c.Versao,p.Nome Prestador,d.Nome Deposito,
    CONVERT(varchar(10),c.DataServico,23) DataServico,CONVERT(varchar(40),c.ValorLiberado) ValorLiberado,
@@ -55,7 +52,7 @@ export async function preview(cfg,actor,query){
 export async function generate(cfg,actor,session,body){
  fields(body,['previa']);
  // Gate current authorization/MFA before processing any signed IDs.
- await transaction(cfg,actor,null,false,async(db,user)=>{operator(user);await assertMfa(db,actor,session,cfg);});
+ await financeTransaction(cfg,actor,db=>assertMfa(db,actor,session,cfg));
  const payload=decode(cfg,body.previa,actor),resultados=[];let denied=null;
  for(const expected of payload.rows){
   if(denied){resultados.push({contratacaoId:expected.id,numero:expected.numero,estado:'FALHA',erro:denied});continue;}
@@ -73,8 +70,7 @@ export async function generate(cfg,actor,session,body){
 export async function printMany(cfg,actor,body){
  fields(body,['contratacaoIds']);if(!Array.isArray(body.contratacaoIds)||!body.contratacaoIds.length)fail('CONTRATACOES_OBRIGATORIAS');
  const ids=[...new Set(body.contratacaoIds.map(receiptId).map(String))];
- return transaction(cfg,actor,null,false,async(db,user)=>{
-  operator(user);
+ return financeTransaction(cfg,actor,async(db,user)=>{
   // Fetch all snapshots/address fallbacks together, rather than N authorization/ODBC round trips.
   const rows=await db.query(`SELECT r.ContratacaoId,r.VersaoOrigem,r.PrestadorId,p.Nome PrestadorOrdem,
    CONVERT(varchar(10),r.DataServico,23) DataServico,CONVERT(varchar(10),r.DataEmissao,23) DataEmissao,

@@ -12,7 +12,7 @@ Precedência: esta especificação substitui as decisões financeiras anteriores
 
 O financeiro existente não corresponde ao fluxo imaginado pelo usuário. Há diferentes telas e gerações de regras para pagamentos, recibos, ajustes e extratos, tornando necessário reconstruir o módulo com um fluxo simples, exclusivo para pagamentos de contratações.
 
-A equipe precisa identificar contratações liberadas, emitir um recibo individual com dados do sistema, realizar o pagamento fora do portal e guardar o recibo assinado como evidência da baixa. Financeiro e admin precisam operar todos os depósitos, enquanto o gestor acompanha somente o depósito ao qual está vinculado.
+A equipe precisa identificar contratações liberadas, emitir um recibo individual com dados do sistema, realizar o pagamento fora do portal e guardar o recibo assinado como evidência da baixa. Financeiro e admin operam todos os depósitos. Gestor e coordenador acompanham a operação pela tela de contratações.
 
 ## Solution
 
@@ -28,8 +28,8 @@ Gerar o recibo não confirma pagamento. Enquanto estiver em Aguardando pagamento
 2. Como admin, quero liberar uma contratação pela tela de contratações, para disponibilizá-la ao financeiro pelo mesmo fluxo do gestor.
 3. Como financeiro, quero consultar contratações liberadas de todos os depósitos, para centralizar o trabalho de pagamento.
 4. Como admin, quero executar todas as operações do financeiro em todos os depósitos, para administrar o processo completo.
-5. Como gestor, quero consultar somente o depósito vinculado ao meu usuário, para acompanhar a minha operação.
-6. Como gestor, quero consultar recibos, anexos e histórico desse depósito sem alterar registros financeiros, para acompanhar a quitação.
+5. Como gestor ou coordenador, quero acompanhar as contratações dos depósitos autorizados na tela de Contratações.
+6. Como responsável financeiro, quero consultar recibos, anexos e histórico para acompanhar a quitação.
 7. Como financeiro, quero trabalhar em uma única tela, para consultar pendências e pagamentos concluídos sem alternar abas.
 8. Como usuário autorizado, quero filtrar por situação, para localizar contratações aguardando pagamento, com recibo gerado ou pagas.
 9. Como usuário autorizado, quero filtrar por depósito, para concentrar a consulta na unidade desejada dentro do meu acesso.
@@ -74,9 +74,9 @@ Gerar o recibo não confirma pagamento. Enquanto estiver em Aguardando pagamento
 |---|---|---|
 | Financeiro | Todos os depósitos | Todas as ações deste escopo |
 | Admin | Todos os depósitos | Todas as ações deste escopo |
-| Gestor | Depósito vinculado ao usuário | Somente leitura |
+| Gestor e Coordenador | Sem acesso | Bloqueadas |
 
-- A leitura do gestor inclui detalhe, recibo emitido, recibo assinado e histórico, sempre dentro do vínculo autorizado.
+- Contas de Gestor ou Coordenador com função Financeiro adicional também ficam sem acesso ao módulo.
 - A restrição precisa valer na interface, nas consultas, nos detalhes e no acesso direto aos documentos e anexos.
 - Gestor não gera recibo, confirma pagamento, desfaz baixa ou substitui anexo pelo financeiro.
 - Financeiro não depende de vínculo com um depósito para operar esse depósito.
@@ -180,8 +180,8 @@ Proposta técnica de verificação; as ferramentas e fronteiras abaixo não fora
 1. Liberar uma contratação como gestor/admin disponibiliza exatamente um registro na fila.
 2. Contratação sem liberação vigente não pode iniciar o fluxo de recibo e baixa.
 3. Financeiro e admin consultam e operam contratações de qualquer depósito, mesmo sem vínculo específico.
-4. Gestor consulta apenas o depósito autorizado, inclusive por acesso direto a detalhe, impressão e anexo.
-5. Gestor não consegue executar mutações financeiras por interface ou API.
+4. Gestor e Coordenador recebem HTTP 403 ao acessar consultas, detalhes, impressões e anexos do Financeiro.
+5. Gestor e Coordenador ficam sem acesso ao menu e recebem HTTP 403 em operações financeiras pela API.
 6. A tela é única e os filtros e a busca funcionam em conjunto, sem ampliar o escopo de acesso.
 7. Pendências são ordenadas pela liberação mais antiga.
 8. A lista e o detalhe apresentam as informações especificadas.

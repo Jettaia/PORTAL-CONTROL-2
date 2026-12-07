@@ -1,5 +1,4 @@
-import {transaction} from './pc04.js';
-import {receiptId,receiptScope,receiptEligible} from './fin02.js';
+import {financeTransaction,receiptId,receiptScope,receiptEligible} from './fin02.js';
 import {PlanningError} from './b3.js';
 
 const fail=(message,status=400)=>{throw new PlanningError(message,status);};
@@ -42,7 +41,7 @@ function statementBase(actor,user,f){
 
 export async function statement(cfg,actor,query={}){
  const f=filters(query);
- return transaction(cfg,actor,null,false,async(db,user)=>{
+ return financeTransaction(cfg,actor,async(db,user)=>{
   const base=statementBase(actor,user,f);
   if(f.agrupamento)return groupedStatement(db,actor,user,f,base);
   const total=(await db.query(`${base} SELECT ${f.prestadorId?'COUNT(*)':'COUNT(DISTINCT PrestadorId)'} TotalRegistros,${totalFields} FROM Extrato`))[0];
@@ -80,7 +79,7 @@ async function groupedStatement(db,actor,user,f,base){
  return {prestadores:rows,contratacoes:[],depositos,totais:{ValorDevido:total.ValorDevido,ValorPago:total.ValorPago,Saldo:total.Saldo},totalRegistros,proximaPagina:offset+rows.length<totalRegistros?f.pagina+1:null};
 }
 export async function statementCatalog(cfg,actor){
- return transaction(cfg,actor,null,false,async(db,user)=>{
+ return financeTransaction(cfg,actor,async(db,user)=>{
   const pairs=`WITH Pares AS (${livePairs(actor,user)} UNION SELECT c.PrestadorId,c.DepositoId FROM Operacao.Contratacao c WHERE ${receiptEligible} AND ${receiptScope(actor,user)})`;
   return {
    depositos:await db.query(`${pairs} SELECT DISTINCT d.DepositoId,d.Nome FROM Pares c JOIN Cadastro.Deposito d ON d.DepositoId=c.DepositoId ORDER BY d.Nome,d.DepositoId`),
@@ -94,7 +93,7 @@ export async function statementExportData(cfg,actor,query={},maxRows=100000){
  if(!query||typeof query!=='object'||Array.isArray(query)||Object.hasOwn(query,'pagina'))fail('FILTRO_INVALIDO');
  const f=filters({...query,agrupamento:query.agrupamento??'deposito'});
  if(!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>100000)fail('LIMITE_INVALIDO');
- return transaction(cfg,actor,null,false,async(db,user)=>{
+ return financeTransaction(cfg,actor,async(db,user)=>{
   const base=statementBase(actor,user,f),source=groupedSource(actor,user,f,base);
   const prestadores=await db.query(`${source} SELECT TOP(${maxRows+1}) ${providerFields} FROM Resumo ORDER BY Deposito,DepositoId,Prestador,PrestadorId`);
   if(prestadores.length>maxRows)fail('EXPORTACAO_MUITOS_REGISTROS',413);

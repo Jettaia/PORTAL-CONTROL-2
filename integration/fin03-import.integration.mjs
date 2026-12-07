@@ -41,7 +41,7 @@ test('FIN03 importação: QR digitalizado, prévia sem escrita, vínculos, autor
   }
   const root=c=>`/api/financeiro/contratacoes/${c.ContratacaoId}`;
   const create=async(depot,day)=>{
-   let c=(await request('/api/pc04/contratacoes',admin,{depositoId:depot,prestadorId:1,tipoServicoId:1,gestorId:1,dataServico:day,inicioPrevisto:day+'T08:00',fimPrevisto:day+'T12:00',valor:'175.25'},201)).data.resultado;
+   let c=(await request('/api/pc04/contratacoes',admin,{depositoId:depot,prestadorId:1,tipoServicoId:1,gestorId:1,dataServico:day,inicioPrevisto:day+'T08:00',fimPrevisto:day+'T12:00',valor:'175.25',motivo:'Contratação retroativa sintética para teste de importação'},201)).data.resultado;
    c=(await request(`/api/pc04/contratacoes/${c.ContratacaoId}/horarios`,admin,{versao:Number(c.Versao),entradaReal:day+'T08:00',saidaReal:day+'T10:00',motivo:'Dados sintéticos'})).data.resultado;
    return (await request(`/api/pc04/contratacoes/${c.ContratacaoId}/conferir`,admin,{versao:Number(c.Versao)})).data.resultado;
   };
@@ -129,11 +129,7 @@ test('FIN03 importação: QR digitalizado, prévia sem escrita, vínculos, autor
   assert.match(pa.deposito,/Depósito A/);assert.match(pb.deposito,/Depósito B/);
   assert.equal(String(pa.reciboId),String(ra.ReciboId));assert.equal(String(pb.reciboId),String(rb.ReciboId));
   assert.deepEqual(await counts(),baseline,'prévia não cria baixa nem anexo');
-  const scoped=(await request(prefix+'/previa',actors.coordFinanceiro.cookie,{arquivo})).data;
-  assert.equal(String(scoped.paginas[0].contratacaoId),String(a.ContratacaoId));
-  assert.ok(!scoped.paginas[1].contratacaoId,'coordenador financeiro não recebe vínculo/dados do outro depósito');
-  await request(prefix+'/vincular',actors.coordFinanceiro.cookie,{previa:scoped.previa,paginas:[2],numero:String(b.Numero),depositoId:String(b.DepositoId)},404);
-  await request(prefix+'/'+scoped.previa,actors.coordFinanceiro.cookie,undefined,200,'DELETE');
+  await request(prefix+'/previa',actors.coordFinanceiro.cookie,{arquivo},403);
   const getImage=await fetch(origin+prefix+'/'+preview.previa+'/paginas/1',{headers:{Cookie:admin}});
   assert.equal(getImage.status,200);assert.match(getImage.headers.get('content-type'),/^image\/png/);assert.ok((await getImage.arrayBuffer()).byteLength>100);
   await request(prefix+'/vincular',actors.financeiro.cookie,{previa:preview.previa,paginas:[1],numero:String(a.Numero),depositoId:String(a.DepositoId)},404);
@@ -157,7 +153,7 @@ test('FIN03 importação: QR digitalizado, prévia sem escrita, vínculos, autor
   const download=root(a)+'/anexos/'+payment.pagamento.AnexoId;
   const attached=await fetch(origin+download,{headers:{Cookie:admin}});
   const saved=await PDFDocument.load(await attached.arrayBuffer());assert.equal(saved.getPageCount(),2,'anexo contém somente páginas escolhidas para a contratação');
-  await request(download,actors.gestorB.cookie,undefined,404);
+  await request(download,actors.gestorB.cookie,undefined,403);
   // Repeating a successful selection cannot create another payment/attachment.
   await request(prefix+'/confirmar',admin,{previa:preview.previa,itens:[selected]},400);
   assert.deepEqual(await counts(),{ContratacaoBaixa:1,ContratacaoAnexo:1});

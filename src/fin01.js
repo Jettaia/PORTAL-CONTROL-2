@@ -1,6 +1,5 @@
-import {receiptCompatible,receiptScope,receiptEligible,canIssueReceipt} from './fin02.js';
+import {financeTransaction,receiptCompatible,receiptScope,receiptEligible,canIssueReceipt} from './fin02.js';
 import {intLiteral as n} from './auth-db.js';
-import {transaction} from './pc04.js';
 import {PlanningError} from './b3.js';
 
 const fail=(message,status=400)=>{throw new PlanningError(message,status);};
@@ -44,7 +43,7 @@ function filters(q){
 // GET /api/financeiro/contratacoes: 100 rows, contract number ASC + ID ASC.
 // Keep the same filters when sending opaque proximaPagina as cursor.
 export async function list(cfg,actor,q={}){
- const predicates=filters(q);return transaction(cfg,actor,null,false,async(db,user)=>{
+ const predicates=filters(q);return financeTransaction(cfg,actor,async(db,user)=>{
   const rows=await db.query(`SELECT TOP(101) ${columns} FROM Operacao.Contratacao c${joins} WHERE ${[eligible,scope(actor,user),...predicates].join(' AND ')} ORDER BY c.Numero,c.ContratacaoId`);
   const registros=rows.slice(0,100),last=registros.at(-1);
   return {registros,proximaPagina:rows.length>100?Buffer.from(JSON.stringify(['numero',String(last.Numero),String(last.ContratacaoId)])).toString('base64url'):null,podeOperar:user.admin||user.finance,podeEmitirRecibo:canIssueReceipt(user)};
@@ -55,7 +54,7 @@ export async function list(cfg,actor,q={}){
 export async function exportData(cfg,actor,q={},maxRows=100000){
  if(q&&Object.hasOwn(q,'cursor'))fail('FILTRO_INVALIDO');
  const predicates=filters(q);if(!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>100000)fail('LIMITE_INVALIDO');
- return transaction(cfg,actor,null,false,async(db,user)=>{
+ return financeTransaction(cfg,actor,async(db,user)=>{
   const where=[eligible,scope(actor,user),...predicates].join(' AND ');
   const registros=await db.query(`SELECT TOP(${maxRows+1}) ${columns} FROM Operacao.Contratacao c${joins} WHERE ${where} ORDER BY c.Numero,c.ContratacaoId`);
   if(registros.length>maxRows)fail('EXPORTACAO_MUITOS_REGISTROS',413);
@@ -72,7 +71,7 @@ export async function exportData(cfg,actor,q={},maxRows=100000){
  });
 }
 // GET /api/financeiro/contratacoes/:ContratacaoId: same eligibility/access.
-export async function detail(cfg,actor,key){id(key);return transaction(cfg,actor,null,false,async(db,user)=>{
+export async function detail(cfg,actor,key){id(key);return financeTransaction(cfg,actor,async(db,user)=>{
  const registro=(await db.query(`SELECT ${columns},c.Status,CONVERT(varchar(40),c.Valor) Valor,
  CONVERT(varchar(16),c.InicioPrevisto,126) InicioPrevisto,CONVERT(varchar(16),c.FimPrevisto,126) FimPrevisto,
  CONVERT(varchar(16),c.EntradaReal,126) EntradaReal,CONVERT(varchar(16),c.SaidaReal,126) SaidaReal,
@@ -80,7 +79,7 @@ export async function detail(cfg,actor,key){id(key);return transaction(cfg,actor
  FROM Operacao.Contratacao c${joins} WHERE c.ContratacaoId=${id(key)} AND ${eligible} AND ${scope(actor,user)}`))[0];
  if(!registro)fail('CONTRATACAO_INDISPONIVEL',404);return {registro,podeOperar:user.admin||user.finance,podeEmitirRecibo:canIssueReceipt(user)};
 });}
-export async function catalog(cfg,actor){return transaction(cfg,actor,null,false,async(db,user)=>{
+export async function catalog(cfg,actor){return financeTransaction(cfg,actor,async(db,user)=>{
  const where=`${eligible} AND ${scope(actor,user)}`;
  return {podeOperar:user.admin||user.finance,podeEmitirRecibo:canIssueReceipt(user),
   depositos:await db.query(`SELECT DISTINCT d.DepositoId,d.Nome,d.CentroCusto FROM Operacao.Contratacao c JOIN Cadastro.Deposito d ON d.DepositoId=c.DepositoId WHERE ${where} ORDER BY d.Nome,d.DepositoId`),

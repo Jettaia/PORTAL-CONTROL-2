@@ -21,32 +21,40 @@ test('FIN01: fila HTTP autenticada, escopo, liberação, filtros e paginação S
   const call=async(path,cookie,body,status=200)=>{const response=await fetch(origin+path,{method:body?'POST':'GET',headers:{Origin:origin,'x-jetta-request':'web','Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},...(body?{body:JSON.stringify(body)}:{})});const data=await response.json();assert.equal(response.status,status,JSON.stringify(data));return {data,cookie:response.headers.get('set-cookie')?.split(';')[0]};};
   const login=async email=>(await call('/api/auth/login',null,{email,senha:password})).cookie;
   const admin=await login('admin@example.test'),actors={};
-  for(const [name,role,depots] of [['gestorA','GESTOR',[1]],['gestorB','GESTOR',[2]],['financeiro','FINANCEIRO',[]]]){
-   const r=await call('/api/pc01/usuarios',admin,{nome:name,email:name+'@example.test',funcoes:[role],depositos:depots,ativo:true,senha:password},201);actors[name]={id:r.data.usuarioId,cookie:await login(name+'@example.test')};
+  for(const [name,funcoes,depots] of [['gestorA',['GESTOR'],[1]],['gestorB',['GESTOR','FINANCEIRO'],[2]],['coordenador',['COORDENADOR'],[1]],['coordFinanceiro',['COORDENADOR','FINANCEIRO'],[1]],['financeiro',['FINANCEIRO'],[]]]){
+   const r=await call('/api/pc01/usuarios',admin,{nome:name,email:name+'@example.test',funcoes,depositos:depots,ativo:true,senha:password},201);actors[name]={id:r.data.usuarioId,cookie:await login(name+'@example.test')};
   }
   await db.query('UPDATE Seguranca.UsuarioDeposito SET RevogadoEmUtc=SYSUTCDATETIME() WHERE UsuarioId=1');
   const queue=async(cookie,q='')=>(await call('/api/financeiro/contratacoes'+q,cookie)).data;
   assert.deepEqual((await queue(actors.financeiro.cookie)).registros,[]);
   await call('/api/financeiro/contratacoes',null,undefined,401);
-  const create=async(depot,day)=>{const actor=depot===1?actors.gestorA:actors.gestorB;return (await call('/api/pc04/contratacoes',actor.cookie,{depositoId:depot,prestadorId:1,tipoServicoId:1,gestorId:Number(actor.id),dataServico:day,inicioPrevisto:day+'T08:00',fimPrevisto:day+'T12:00',valor:'175.25'},201)).data.resultado;};
+  const create=async(depot,day)=>{const actor=depot===1?actors.gestorA:actors.gestorB;return (await call('/api/pc04/contratacoes',admin,{depositoId:depot,prestadorId:1,tipoServicoId:1,gestorId:Number(actor.id),dataServico:day,inicioPrevisto:day+'T08:00',fimPrevisto:day+'T12:00',valor:'175.25',motivo:'Contratação de teste'},201)).data.resultado;};
   const change=async(c,action,body,cookie=admin)=>(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/${action}`,cookie,{versao:Number(c.Versao),...body})).data.resultado;
   let a=await create(1,'2026-11-01'),b=await create(2,'2026-11-02'),open=await create(1,'2026-11-03');
   a=await change(a,'horarios',{entradaReal:a.DataServico+'T08:00',saidaReal:a.DataServico+'T10:00',motivo:'Horários reais'});
   a=await change(a,'conferir',{},actors.gestorA.cookie);
   b=await change(b,'horarios',{entradaReal:b.DataServico+'T08:00',saidaReal:b.DataServico+'T10:00',motivo:'Horários reais'});b=await change(b,'conferir',{});
   for(const cookie of [admin,actors.financeiro.cookie]){const r=await queue(cookie);assert.equal(r.registros.length,2);assert.equal(r.registros[0].Situacao,'AGUARDANDO_PAGAMENTO');assert.equal(r.registros[0].ValorLiberado,'175.25');assert.deepEqual((await queue(cookie)).registros,r.registros);}
-  assert.equal((await queue(actors.gestorA.cookie)).registros.length,1);
-  assert.equal((await queue(actors.gestorA.cookie,'?depositoId=2')).registros.length,0);
   const detail='/api/financeiro/contratacoes/';
-  await call(detail+b.ContratacaoId,actors.gestorA.cookie,undefined,404);
+  const contract=detail+a.ContratacaoId;
+  for(const name of ['gestorA','gestorB','coordenador','coordFinanceiro']){
+   const {cookie}=actors[name];
+   for(const path of ['/api/financeiro/contratacoes','/api/financeiro/extrato',contract+'/recibo/impressao']){
+    const {data}=await call(path,cookie,undefined,403);assert.equal(data.erro,'PERMISSAO_NEGADA',`${name}: ${path}`);
+   }
+   for(const path of [contract+'/recibo',contract+'/pagamento','/api/financeiro/recibos/importacao/previa']){
+    const {data}=await call(path,cookie,{},403);assert.equal(data.erro,'PERMISSAO_NEGADA',`${name}: ${path}`);
+   }
+  }
+  assert.equal(Number((await db.query('SELECT COUNT(*) N FROM Financeiro.ContratacaoRecibo'))[0].N),0);
+  assert.equal(Number((await db.query('SELECT COUNT(*) N FROM Financeiro.ContratacaoBaixa'))[0].N),0);
   await call(detail+open.ContratacaoId,admin,undefined,404);
   const d=(await call(detail+b.ContratacaoId,actors.financeiro.cookie)).data;
   assert.equal(d.registro.LiberadoPor,'Admin teste');assert.equal(d.podeOperar,true);assert.equal(d.registro.Cidade,'Santos');
-  assert.equal((await call(detail+a.ContratacaoId,actors.gestorA.cookie)).data.podeOperar,false);
   assert.equal((await queue(admin,`?depositoId=2&prestadorId=1&inicio=2026-11-02&fim=2026-11-02&numero=${b.Numero}&situacao=AGUARDANDO_PAGAMENTO`)).registros.length,1);
   for(const state of ['RECIBO_GERADO','PAGO'])assert.equal((await queue(admin,'?situacao='+state)).registros.length,0);
   for(const q of ['?inicio=2026-02-30','?inicio=2026-11-03&fim=2026-11-01','?situacao=ABERTO','?depositoId=2%20OR%201=1','?cursor=bad','?numero=1&numero=2'])await call('/api/financeiro/contratacoes'+q,admin,undefined,400);
-  const catalog=(await call('/api/financeiro/catalogo',actors.gestorA.cookie)).data;assert.deepEqual(catalog.depositos.map(x=>Number(x.DepositoId)),[1]);
+  const catalog=(await call('/api/financeiro/catalogo',actors.financeiro.cookie)).data;assert.deepEqual(catalog.depositos.map(x=>Number(x.DepositoId)),[1,2]);
   await call('/api/pc04/contratacoes/'+b.ContratacaoId,actors.financeiro.cookie,undefined,404);
   for(const cookie of [admin,actors.financeiro.cookie,actors.gestorA.cookie])for(const path of ['/api/pc08/pagamentos','/api/pc10/pagamentos/1/estornar','/api/final-lab/anexos','/api/b52/autorizacoes'])await call(path,cookie,{itens:[]},409);
   for(const path of ['/API/PC08/PAGAMENTOS','/Api/pC10/pagamentos/1/estornar','/API/FINAL-LAB/ANEXOS'])await call(path,actors.financeiro.cookie,{itens:[]},409);
@@ -65,7 +73,6 @@ test('FIN01: fila HTTP autenticada, escopo, liberação, filtros e paginação S
   const expected=[...all].sort((a,b)=>Number(a.Numero)-Number(b.Numero)||Number(a.ContratacaoId)-Number(b.ContratacaoId));
   assert.deepEqual(all.map(r=>String(r.ContratacaoId)),expected.map(r=>String(r.ContratacaoId)),'fila deve seguir número crescente, com desempate por ID');
   assert.deepEqual((await exportData(cfg,actors.financeiro.id)).registros.map(r=>String(r.ContratacaoId)),expected.map(r=>String(r.ContratacaoId)));
-  await db.query(`UPDATE Seguranca.UsuarioDeposito SET RevogadoEmUtc=SYSUTCDATETIME() WHERE UsuarioId=${actors.gestorA.id}`);assert.equal((await queue(actors.gestorA.cookie)).registros.length,0);
   await db.query(`UPDATE Seguranca.Usuario SET Ativo=0 WHERE UsuarioId=${actors.financeiro.id}`);await call('/api/financeiro/contratacoes',actors.financeiro.cookie,undefined,401);
  }finally{
   if(server)await new Promise(r=>server.close(r));if(db)await db.close();
