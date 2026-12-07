@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {exportData as exportContracts} from '../src/pc04.js';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import {connectPilot,installSchema} from '../pilot-local/database.mjs';
@@ -48,10 +49,18 @@ test('FIN03: baixa/anexos/correções HTTP, rollback, concorrência, versão e a
   stage('criando contratações');
   const a=await create(1,'2026-11-01'),b=await create(2,'2026-11-02'),missing=await create(1,'2026-11-03'),stale=await create(1,'2026-11-04'),rollback=await create(1,'2026-11-05');
   const root=c=>`/api/financeiro/contratacoes/${c.ContratacaoId}`;
+  const contracts='/api/pc04/contratacoes';
+  const operational=async(c,actor=actors.gestorA)=>(await call(`${contracts}/${c.ContratacaoId}`,actor.cookie)).data.registro;
+  const bySituation=async(situacao,actor=actors.gestorA)=>(await call(`${contracts}?situacao=${situacao}`,actor.cookie)).data.registros;
+  assert.equal((await operational(a)).Situacao,'LIBERADA');
+  await db.query(`UPDATE Operacao.Contratacao SET PagoEmUtc=SYSUTCDATETIME() WHERE ContratacaoId=${missing.ContratacaoId}`);
+  assert.equal((await operational(missing)).Situacao,'LIBERADA','Marcador legado não comprova uma baixa ativa');
+  await db.query(`UPDATE Operacao.Contratacao SET PagoEmUtc=NULL WHERE ContratacaoId=${missing.ContratacaoId}`);
   const file=(suffix='')=>({nome:'assinado.pdf',tipo:'application/pdf',conteudoBase64:Buffer.from('%PDF-1.4\nrecibo assinado'+suffix+'\n%%EOF').toString('base64')});
   const issue=async c=>(await call(root(c)+'/recibo',admin,{})).data.recibo;
   stage('emitindo recibos e validando recusas');
   const ra=await issue(a),rb=await issue(b),rs=await issue(stale),rr=await issue(rollback);
+  assert.equal((await operational(a)).Situacao,'LIBERADA','Emitir recibo não muda a situação da operação');
   assert.ok((await call(root(stale)+'/pagamento',admin)).data.historico.some(e=>e.Acao==='FIN02_EMITIR'));
   const payload={reciboId:ra.ReciboId,arquivo:file(),baixaAnteriorId:null};
   const largeFile={...file(),conteudoBase64:Buffer.concat([Buffer.from('%PDF-1.4\n'),Buffer.alloc(5242880-9,32)]).toString('base64')};
@@ -102,6 +111,14 @@ test('FIN03: baixa/anexos/correções HTTP, rollback, concorrência, versão e a
   assert.equal(Number((await db.query(`SELECT COUNT(*) N FROM Financeiro.ContratacaoBaixa WHERE ContratacaoId=${a.ContratacaoId} AND DesfeitoEmUtc IS NULL`))[0].N),1);
   t.diagnostic('Persistência: uma baixa ativa, um anexo, uma auditoria; índice único recusou duplicação SQL');
   assert.equal((await call(root(a),admin)).data.registro.Situacao,'PAGO');
+  const operationPaid=await operational(a);
+  assert.equal(operationPaid.Situacao,'PAGO');assert.equal(operationPaid.Status,'LIBERADA');
+  assert.deepEqual((await bySituation('PAGO')).map(r=>r.ContratacaoId),[a.ContratacaoId]);
+  assert.ok(!(await bySituation('LIBERADA')).some(r=>r.ContratacaoId===a.ContratacaoId));
+  assert.deepEqual(await bySituation('PAGO',actors.gestorB),[]);
+  await call(`${contracts}/${a.ContratacaoId}`,actors.gestorB.cookie,undefined,404);
+  const exported=await exportContracts(cfg,actors.gestorA.id,{situacao:'PAGO'});
+  assert.deepEqual(exported.registros.map(r=>[Number(r.ContratacaoId),r.Status]),[[a.ContratacaoId,'PAGO']]);
   assert.equal((await call('/api/financeiro/contratacoes?situacao=PAGO',admin)).data.registros.length,1);
   assert.ok((await db.query(`SELECT PagoEmUtc FROM Operacao.Contratacao WHERE ContratacaoId=${a.ContratacaoId}`))[0].PagoEmUtc);
   const anexo=paid[0].data.anexos[0],download=root(a)+'/anexos/'+anexo.AnexoId;
@@ -134,6 +151,8 @@ test('FIN03: baixa/anexos/correções HTTP, rollback, concorrência, versão e a
   assert.equal((await call(download,admin)).data,original.data);
   const undone=(await call(root(a)+'/pagamento/desfazer',admin,{baixaId:payment.BaixaId,anexoId:exchanged.pagamento.AnexoId,motivo:'Confirmação indevida'})).data;
   assert.equal(undone.pagamento,null);assert.equal((await call(root(a),admin)).data.registro.Situacao,'RECIBO_GERADO');assert.equal((await db.query(`SELECT PagoEmUtc FROM Operacao.Contratacao WHERE ContratacaoId=${a.ContratacaoId}`))[0].PagoEmUtc,null);assert.ok(undone.historico.some(e=>e.Acao==='FIN03_DESFAZER'));
+  assert.equal((await operational(a)).Situacao,'LIBERADA');
+  assert.deepEqual(await bySituation('PAGO'),[]);
   await call(signedReceipt,admin,undefined,404);
   assert.equal((await call(root(a)+'/recibo',admin)).data.recibo.DataEmissao,ra.DataEmissao);
   await call(root(a)+'/pagamento',admin,payload,409);payload.baixaAnteriorId=payment.BaixaId;
