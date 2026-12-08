@@ -23,7 +23,11 @@
  <details class="fin01-export"><summary aria-label="Exportar financeiro">Exportar</summary><div class="fin01-export-menu"><button type="button" data-fin01-export="xlsx">Exportar em Excel</button><button type="button" data-fin01-export="pdf">Exportar em PDF</button></div></details><button type="button" id="fin02SelectedStart" hidden disabled>Gerar recibos selecionados (0)</button><button type="button" id="fin02BatchStart" hidden>Gerar recibos do período</button></div></div>
  <section id="fin02Batch" aria-label="Lote de recibos" aria-live="polite"></section>
  <div class="fin01-scroll fin01-queue" tabindex="0" role="region" aria-label="Contratações liberadas"><table><thead><tr><th id="fin01SelectHeader" class="fin01-select-cell" hidden></th><th>Contratação</th><th>Prestador / depósito</th><th>Serviço / atividade</th><th>Liberação</th><th class="fin01-money">Valor liberado</th><th>Situação</th><th>Recibo</th><th><span class="fin01-sr">Detalhes</span></th></tr></thead><tbody id="fin01Rows"></tbody></table></div>
- <footer class="fin01-totals" id="fin01Totals"></footer><button type="button" id="fin01More" hidden>Carregar mais</button>
+ <footer class="fin01-totals" id="fin01Totals" aria-live="polite">
+ <span>Valor exibido <b id="fin01ShownValue"></b></span>
+ <span id="fin01SelectedTotal" aria-atomic="true" hidden>Valor selecionado <b id="fin01SelectedValue"></b></span>
+ <span>Pendente exibido <b id="fin01PendingValue"></b></span>
+ </footer><button type="button" id="fin01More" hidden>Carregar mais</button>
  <dialog id="fin01DetailDialog" aria-label="Detalhe financeiro"><section id="fin01Detail" aria-label="Detalhe financeiro" aria-live="polite"></section></dialog>`;
  const $=id=>document.getElementById(id),form=$('fin01Filters'),message=text=>$('fin01Message').textContent=text;
  // Shared detail must remain renderable while the finance list is hidden by the statement.
@@ -88,12 +92,18 @@
    tr.append(receiptCell,td);target.append(tr);
   }$('fin01More').hidden=!next;$('fin01Count').textContent=rows.length+' contratações'+(next?' carregadas':'');
   selectionControls();
-  const totals=$('fin01Totals');totals.replaceChildren();for(const [label,value]of [['Valor exibido',sumAmount(rows)],['Pendente exibido',sumAmount(rows.filter(r=>r.Situacao!=='PAGO'))]]){const span=el('span',label+' ');span.append(el('b',value));totals.append(span);}
+  $('fin01ShownValue').textContent=sumAmount(rows);
+  $('fin01PendingValue').textContent=sumAmount(rows.filter(r=>r.Situacao!=='PAGO'));
  }
  function clearSelection(){selected.clear();selectionControls();}
  function selectionControls(){
   const ready=canOperate&&catalogOperate&&!batchBusy&&!listBusy&&exportReady&&currentFilters()===applied;
   const button=$('fin02SelectedStart');button.hidden=!canOperate||!catalogOperate;button.disabled=!ready||!selected.size;button.textContent='Gerar recibos selecionados ('+selected.size+')';
+  const selectedTotal=$('fin01SelectedTotal'),selectedValue=$('fin01SelectedValue');
+  const showSelectedTotal=canOperate&&catalogOperate&&selected.size>0;
+  const subtotal=showSelectedTotal?sumAmount(rows.filter(row=>selected.has(String(row.ContratacaoId)))):'';
+  if(selectedValue.textContent!==subtotal)selectedValue.textContent=subtotal;
+  selectedTotal.hidden=!showSelectedTotal;
   root.querySelectorAll('[data-fin01-select]').forEach(box=>{box.checked=selected.has(box.dataset.fin01Select);box.disabled=!ready;box.closest('tr').classList.toggle('fin01-selected',box.checked);});
   root.querySelectorAll('.fin01-queue button[aria-label^="Gerar recibo"]').forEach(button=>button.disabled=batchBusy||listBusy);
   const all=$('fin01SelectAll');if(all){all.checked=rows.length>0&&selected.size===rows.length;all.indeterminate=selected.size>0&&selected.size<rows.length;all.disabled=!ready||!rows.length;}

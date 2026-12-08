@@ -13,7 +13,10 @@ test('financeiro seleciona contratações, preserva paginação e emite somente 
  const page=await browser.newPage();page.setDefaultTimeout(4000);const errors=[],issued=[],printed=[];
  page.on('pageerror',e=>errors.push(e.message));
  let allowed=true,fail=true,hold=null,release,finished;
- const rows=[1,2,3,4].map(id=>({ContratacaoId:id,Numero:id,Prestador:'Pessoa '+id,Deposito:'Depósito teste',Tipo:'Carga',ValorLiberado:'250.00',Situacao:id===2?'RECIBO_GERADO':'AGUARDANDO_PAGAMENTO',ReciboId:id===2?22:null}));
+ const rows=['120.10','120.20','130.05','250.00'].map((ValorLiberado,index)=>{
+  const id=index+1;
+  return {ContratacaoId:id,Numero:id,Prestador:'Pessoa '+id,Deposito:'Depósito teste',Tipo:'Carga',ValorLiberado,Situacao:id===2?'RECIBO_GERADO':'AGUARDANDO_PAGAMENTO',ReciboId:id===2?22:null};
+ });
  await page.route('**/api/financeiro/**',async route=>{
   const req=route.request(),url=new URL(req.url());
   if(url.pathname.endsWith('/catalogo'))return route.fulfill({json:{depositos:[],prestadores:[],podeEmitirRecibo:allowed}});
@@ -29,13 +32,27 @@ test('financeiro seleciona contratações, preserva paginação e emite somente 
  });
  const enter=async()=>{await page.goto(`http://127.0.0.1:${server.address().port}/`);await page.evaluate(()=>window.dispatchEvent(new Event('jetta:fin01')));await page.locator('#fin01Rows tr[data-contract]').first().waitFor();};
  const generate=page.getByRole('button',{name:/Gerar recibos selecionados/});
+ const totals=page.locator('#fin01Totals');
+ const selectedTotal=totals.getByText(/^Valor selecionado/);
+ const selectAll=page.getByRole('checkbox',{name:'Selecionar todas as contratações carregadas',exact:true});
  await enter();assert.equal(await generate.isEnabled(),false);
+ assert.equal(await selectedTotal.isVisible(),false);
  await page.getByRole('checkbox',{name:'Selecionar contratação 1',exact:true}).check();
+ assert.equal(await selectedTotal.isVisible(),true,'O rodapé deve exibir o subtotal ao marcar uma contratação');
+ assert.match(await selectedTotal.innerText(),/^Valor selecionado\s+R\$\s+120,10$/);
  await page.getByRole('button',{name:'Carregar mais',exact:true}).click();await page.getByRole('checkbox',{name:'Selecionar contratação 4',exact:true}).waitFor();
  assert.equal(await page.getByRole('checkbox',{name:'Selecionar contratação 1',exact:true}).isChecked(),true);
- await page.getByRole('checkbox',{name:'Selecionar todas as contratações carregadas',exact:true}).check();
+ assert.match(await selectedTotal.innerText(),/R\$\s+120,10$/);
+ await selectAll.check();
+ assert.match(await selectedTotal.innerText(),/R\$\s+620,35$/);
+ await selectAll.uncheck();
+ assert.equal(await selectedTotal.isVisible(),false);
+ await selectAll.check();
  await page.getByRole('checkbox',{name:'Selecionar contratação 4',exact:true}).uncheck();
- assert.equal(await page.getByRole('checkbox',{name:'Selecionar todas as contratações carregadas',exact:true}).evaluate(e=>e.indeterminate),true);
+ assert.match(await selectedTotal.innerText(),/R\$\s+370,35$/);
+ assert.match(await totals.getByText(/^Valor exibido/).innerText(),/R\$\s+620,35$/);
+ assert.match(await totals.getByText(/^Pendente exibido/).innerText(),/R\$\s+620,35$/);
+ assert.equal(await selectAll.evaluate(e=>e.indeterminate),true);
  fs.mkdirSync('artifacts/fin01-selection',{recursive:true});
  await page.screenshot({path:'artifacts/fin01-selection/selected-desktop.png',fullPage:true});
  await generate.click();await page.getByRole('heading',{name:'Resultado da geração',exact:true}).waitFor();
@@ -46,7 +63,7 @@ test('financeiro seleciona contratações, preserva paginação e emite somente 
  await popup.getByRole('heading',{name:'Recibos selecionados',exact:true}).waitFor();assert.deepEqual(printed,[['1','2']]);await popup.close();
  await page.getByRole('checkbox',{name:'Selecionar contratação 1',exact:true}).check();
  await page.getByLabel('Número da contratação',{exact:true}).fill('4');assert.equal(await generate.isEnabled(),false);
- await page.getByText('Consulta atualizada.',{exact:true}).waitFor();
+ await selectedTotal.waitFor({state:'hidden'});await page.getByText('Consulta atualizada.',{exact:true}).waitFor();
  await page.getByRole('button',{name:'Carregar mais',exact:true}).click();await page.getByRole('checkbox',{name:'Selecionar contratação 3',exact:true}).waitFor();
  await page.getByRole('checkbox',{name:'Selecionar contratação 1',exact:true}).check();
  await page.locator('#fin01Page').evaluate(e=>e.hidden=true);await page.locator('#fin01Page').evaluate(e=>e.hidden=false);
