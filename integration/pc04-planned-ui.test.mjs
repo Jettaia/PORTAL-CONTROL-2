@@ -8,7 +8,8 @@ const app=express();app.use(express.static('public'));const server=app.listen(0,
 let browser,browserServer;
 try{
  browserServer=await chromium.launchServer({channel:process.env.PLAYWRIGHT_CHANNEL||(process.platform==='win32'?'msedge':undefined),headless:true,host:'127.0.0.1'});browser=await chromium.connect(browserServer.wsEndpoint());
- const page=await browser.newPage({viewport:{width:1440,height:1100}});page.setDefaultTimeout(8000);let created=false;const requests=[],errors=[];
+ const page=await browser.newPage({viewport:{width:1440,height:960}});page.setDefaultTimeout(8000);let created=false;const requests=[],errors=[];
+ const evidence='artifacts/pc04-contexto-'+Date.now();
  await page.clock.setFixedTime(new Date('2026-11-05T15:00:00Z'));
  page.on('pageerror',e=>errors.push(e.message));
  const row={ContratacaoId:999,Numero:999,DepositoId:1,PrestadorId:1,TipoServicoId:1,Prestador:'Prestador sintético',Deposito:'Depósito sintético',Tipo:'Descarga',DataServico:'2026-11-05',InicioPrevisto:'2026-11-05T08:00',FimPrevisto:'2026-11-05T18:00',Valor:'100.00',Status:'ABERTA',Versao:1,GestorResponsavelId:1,GestorResponsavel:'Administrador sintético',CriadoPor:1};
@@ -17,11 +18,11 @@ try{
  if(p==='/api/auth/me')body={usuario:{id:1,nome:'ADM sintético',perfil:'ADMIN',funcoes:['ADMIN'],pc01:true,pc02:true,pc03:true,pc04:true,pc05:true,fin01:true},mfa:{necessarioParaAcoesSensiveis:false}};
  else if(p==='/api/conta')body={pc01:true,pc04:true,pc05:true,fin01:true};
  else if(p==='/api/mfa/status')body={enabled:false,enrolled:false,verified:false,stepUp:false};
- else if(p==='/api/pc04/catalogo')body={depositos:[{DepositoId:1,Nome:'Depósito sintético'}],tipos:[{TipoServicoId:1,Nome:'Descarga'}],prestadores:[{PrestadorId:1,Nome:'Prestador sintético',CPF:'00000000000',DepositoId:1}],gestores:[{UsuarioId:1,Nome:'Administrador sintético',DepositoId:1}],podeOperar:true,podeAprovarHorarios:true};
+ else if(p==='/api/pc04/catalogo')body={depositos:[{DepositoId:1,Nome:'Depósito sintético',CentroCusto:'CC-01'},{DepositoId:2,Nome:'Depósito sem clientes',CentroCusto:'CC-02'},{DepositoId:3,Nome:'Outro depósito',CentroCusto:'CC-03'}],clientes:[{ClienteId:1,Nome:'Cliente Horizonte',DepositoId:1},{ClienteId:3,Nome:'Cliente Vale',DepositoId:1},{ClienteId:2,Nome:'Cliente de outro depósito',DepositoId:3}],clientesMultiplos:true,tipos:[{TipoServicoId:1,Nome:'Descarga'}],prestadores:[{PrestadorId:1,Nome:'Prestador sintético',CPF:'00000000000',DepositoId:1}],gestores:[{UsuarioId:1,Nome:'Administrador sintético',DepositoId:1}],podeOperar:true,podeAprovarHorarios:true};
  else if(p==='/api/pc04/horarios-pendentes')body={registros:[]};
  else if(p==='/api/pc05/status')body={pc05:true};
  else if(p==='/api/pc04/media')body={media:null,quantidade:0,minimo:3};
- else if(p==='/api/pc04/contratacoes'&&req.method()==='POST'){const b=req.postDataJSON();assert.equal(b.dataServico,undefined);assert.equal(b.inicioPrevisto,'2026-11-05T08:00');created=true;body={ok:true,resultado:row};status=201;}
+ else if(p==='/api/pc04/contratacoes'&&req.method()==='POST'){const b=req.postDataJSON();assert.equal(b.dataServico,undefined);assert.equal(b.inicioPrevisto,'2026-11-05T08:00');assert.deepEqual(b.clienteIds,['1','3']);assert.equal(b.observacao,'Reforço na expedição.\nSolicitação do cliente.');row.Clientes=[{ClienteId:1,Nome:'Cliente Horizonte'},{ClienteId:3,Nome:'Cliente Vale'}];row.Observacao=b.observacao;created=true;body={ok:true,resultado:row};status=201;}
  else if(p==='/api/pc04/contratacoes')body={registros:created?[row]:[],proximaPagina:null};
  else if(p==='/api/pc04/contratacoes/999/previstos'){const b=req.postDataJSON();assert.equal(b.versao,row.Versao);row.InicioPrevisto=b.inicioPrevisto;row.FimPrevisto=b.fimPrevisto;row.DataServico=b.inicioPrevisto.slice(0,10);row.Versao++;body={ok:true,resultado:row};}
  else if(p==='/api/pc04/contratacoes/999')body={registro:row,eventos:[],podeOperar:true,pc05:true};
@@ -31,11 +32,68 @@ try{
  await page.locator('#mainNav summary').filter({hasText:'Operação'}).click();await page.locator('[data-page=contratacoes]').click();
  await page.getByRole('button',{name:'Nova contratação',exact:true}).click();
  await page.getByRole('button',{name:'Criar contratação',exact:true}).waitFor();
+ const modal=page.locator('#pc04Dialog');
+ const customers=modal.getByRole('group',{name:'Clientes',exact:true}),depot=page.locator('#pc04_depositoId');
+ const selectCustomers=customers.getByText('Selecione os clientes (opcional)',{exact:true});
+ await selectCustomers.click();
+ const horizon=customers.getByRole('checkbox',{name:'Cliente Horizonte',exact:true});
+ const valley=customers.getByRole('checkbox',{name:'Cliente Vale',exact:true});
+ await horizon.check();await valley.check();
+ await customers.getByText('2 clientes selecionados',{exact:true}).waitFor();
+ assert.equal(await customers.getByRole('checkbox',{name:'Cliente de outro depósito'}).count(),0);
+ await depot.selectOption('2');
+ await customers.getByText('Nenhum cliente vinculado',{exact:true}).waitFor();
+ await depot.selectOption('3');
+ await selectCustomers.click();
+ await customers.getByRole('checkbox',{name:'Cliente de outro depósito'}).waitFor();
+ await depot.selectOption('1');
+ await selectCustomers.click();
+ assert.equal(await horizon.isChecked(),false);
+ assert.equal(await valley.isChecked(),false);
+ await horizon.check();await valley.check();
+ await valley.press('Escape');
+ assert.equal(await modal.isVisible(),true);
+ assert.equal(await horizon.isVisible(),false);
+ await page.getByLabel('Observação',{exact:true}).fill('Reforço na expedição.\nSolicitação do cliente.');
  await page.getByRole('combobox',{name:'Prestador',exact:true}).fill('Prestador');await page.locator('#pc04ProviderOptions').getByRole('option').first().click();
  for(const [name,value]of [['tipoServicoId','1'],['gestorId','1']])await page.locator('#pc04_'+name).selectOption(value);
  for(const [name,date,time]of [['inicioPrevisto','2026-11-05','08:00'],['fimPrevisto','2026-11-05','18:00']]){await page.locator('#pc04_'+name+'_date').fill(date);await page.locator('#pc04_'+name+'_time').fill(time);}await page.locator('#pc04_valor').fill('100,00');
+ await modal.getByText('Sem base para comparação',{exact:false}).waitFor();
+ fs.mkdirSync(evidence,{recursive:true});
+ for(const width of [1440,783,390]){
+  await page.setViewportSize({width,height:width===783?774:960});
+  await page.evaluate(()=>document.fonts.ready);
+  const fits=await modal.evaluate(el=>el.scrollWidth<=el.clientWidth+1);
+  assert.equal(fits,true);
+  const selection=customers.getByText('2 clientes selecionados',{exact:true});
+  const nextField=width>760?page.locator('#pc04_tipoServicoId'):page.locator('#pc04_prestadorBusca');
+  const fieldOffset=()=>nextField.evaluate(el=>el.getBoundingClientRect().top-el.closest('form').getBoundingClientRect().top);
+  await selection.scrollIntoViewIfNeeded();
+  const before=await fieldOffset();
+  await selection.click();await valley.waitFor();
+  assert.ok(Math.abs((await fieldOffset())-before)<=1,`Abrir Clientes deslocou o campo seguinte a ${width}px`);
+  assert.equal(await nextField.evaluate(el=>{
+   const rect=el.getBoundingClientRect();
+   return Boolean(document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)?.closest('.pc04-client-options'));
+  }),true);
+  if(width===1440)assert.ok(Math.abs((await depot.boundingBox()).y-(await selection.boundingBox()).y)<=5);
+  await modal.screenshot({path:evidence+'/clientes-'+width+'.png',animations:'disabled'});
+  if(width===783){
+   await modal.locator('#pc04_gestorId').focus();
+   assert.equal(await valley.isVisible(),false);
+   await selection.click();await valley.waitFor();
+   await modal.getByLabel('Observação',{exact:true}).click();
+   assert.equal(await valley.isVisible(),false);
+  }else await selection.click();
+  await page.getByLabel('Observação',{exact:true}).scrollIntoViewIfNeeded();
+  await modal.screenshot({path:evidence+'/cadastro-'+width+'.png',animations:'disabled'});
+ }
+ await page.setViewportSize({width:1440,height:960});
  await page.getByRole('button',{name:'Criar contratação',exact:true}).click();
  await page.getByText('Contratação criada.',{exact:true}).waitFor();
+ await modal.getByText('Cliente Horizonte',{exact:true}).waitFor();
+ await modal.getByText('Cliente Vale',{exact:true}).waitFor();
+ assert.equal(await modal.getByText('Reforço na expedição. Solicitação do cliente.').count(),1);
  assert.equal(await page.locator('#pc04_dataServico').count(),0);
  const summary=page.locator('#pc04Detail .pc04-summary');
  assert.equal(await summary.locator('dt').filter({hasText:/^Depósito$/}).count(),1);

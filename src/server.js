@@ -8,6 +8,7 @@ import {mountContracts} from './pc04-routes.js';
 import {mountNotifications} from './notifications-routes.js';
 import {mountTokens} from './pc05-routes.js';
 import {mountProviders} from './pc03-routes.js';
+import {mountClientes} from './clientes.js';
 import {mountBranchCatalog} from './pc02-routes.js';
 import {mountUserAdmin} from './pc01-routes.js';
 import {mountAccessRequests,mountPublicAccessRequest} from './access-request-routes.js';
@@ -63,7 +64,7 @@ app.use((req,res,next)=>{res.set('Cache-Control','no-store');next();});
 function financeSession(req,res,next){
  return session(req,res,()=>{
   const {perfil,funcoes=[]}=req.user,roles=[perfil,...funcoes];
-  if(perfil==='ADMIN'||roles.includes('FINANCEIRO')&&!roles.some(role=>role==='COORDENADOR'||role==='GESTOR'))return next();
+  if(perfil==='ADMIN'||roles.includes('FINANCEIRO')&&!roles.some(role=>['DIRETOR','COORDENADOR','GESTOR'].includes(role)))return next();
   return res.status(403).json({erro:'PERMISSAO_NEGADA'});
  });
 }
@@ -101,6 +102,7 @@ mountUserAdmin(app,cfg,{session,sameOrigin});
 mountAccessRequests(app,cfg,{session,sameOrigin});
 mountBranchCatalog(app,cfg,{session,sameOrigin});
 mountProviders(app,cfg,{session,sameOrigin});
+mountClientes(app,cfg,{session,sameOrigin});
 mountContracts(app,cfg,{session,sameOrigin});
 mountNotifications(app,cfg,{session,sameOrigin});
 mountFinanceQueue(app,cfg,{session:financeSession,sameOrigin});
@@ -124,7 +126,7 @@ app.post('/api/auth/login',loginLimiter,sameOrigin,async(req,res)=>{
 });
 app.get('/api/auth/me',session,(req,res)=>res.json({usuario:req.user,mfa:{habilitado:cfg.mfaRequired!==false,necessarioParaAcoesSensiveis:cfg.mfaRequired!==false}}));
 app.post('/api/auth/logout',sameOrigin,session,async(req,res)=>{try{await logout(cfg,req.rawSession);res.set('Set-Cookie',clearCookie(cfg));res.json({ok:true});}catch(e){console.error('Falha logout:',safeSqlErrors(e));res.status(503).json({erro:'Nao foi possivel encerrar sessao'});}});
-app.get('/api/depositos/permitidos',session,async(req,res)=>{if(!['GESTOR','COORDENADOR','ADMIN','FINANCEIRO'].includes(req.user.perfil))return res.status(403).json({erro:'Perfil sem acesso a consulta'});try{res.json({depositos:await depositsFor(cfg,req.user)});}catch(e){console.error('Falha depositos:',safeSqlErrors(e));res.status(503).json({erro:'Consulta indisponivel'});}});
+app.get('/api/depositos/permitidos',session,async(req,res)=>{if(!['GESTOR','COORDENADOR','DIRETOR','ADMIN','FINANCEIRO'].includes(req.user.perfil))return res.status(403).json({erro:'Perfil sem acesso a consulta'});try{res.json({depositos:await depositsFor(cfg,req.user)});}catch(e){console.error('Falha depositos:',safeSqlErrors(e));res.status(503).json({erro:'Consulta indisponivel'});}});
 app.get('/api/admin/diagnostico',session,(req,res,next)=>{if(req.user.perfil!=='ADMIN')return res.status(403).json({erro:'Apenas ADMIN'});next();},authorizedDiagnostic,async(req,res)=>{try{res.json(await diagnostic(cfg));}catch(e){console.error('Falha SQL:',safeSqlErrors(e));res.status(503).json({erro:'Conexao SQL indisponivel'});}});
 // B2.3: RBAC APIs, all privileged mutations require authenticated root and same-origin header.
 async function b23Root(req,res,next){try{if(!await isRoot(cfg,req.user.id))return res.status(403).json({erro:'Somente Administrador-raiz'});next();}catch(e){console.error('B23 root:',safeSqlErrors(e));res.status(503).json({erro:'Verificacao indisponivel'});}}

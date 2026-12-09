@@ -1,3 +1,4 @@
+import {ageReleaseFixture} from './contract-release-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -29,6 +30,7 @@ test('recuperação atual preserva financeiro e invalida web/tablets/tokens com 
   const create=async day=>(await call('/api/pc04/contratacoes',admin,{depositoId:1,prestadorId:1,tipoServicoId:1,gestorId:1,dataServico:day,inicioPrevisto:day+'T08:00',fimPrevisto:day+'T12:00',valor:'175.25'},201)).data.resultado;
   let paid=await create('2026-11-01');
   paid=(await call(`/api/pc04/contratacoes/${paid.ContratacaoId}/horarios`,admin,{versao:Number(paid.Versao),entradaReal:'2026-11-01T08:00',saidaReal:'2026-11-01T10:00',motivo:'Ensaio sintético'})).data.resultado;
+  await ageReleaseFixture(db,paid.ContratacaoId);
   paid=(await call(`/api/pc04/contratacoes/${paid.ContratacaoId}/conferir`,admin,{versao:Number(paid.Versao)})).data.resultado;
   const financial=`/api/financeiro/contratacoes/${paid.ContratacaoId}`;
   const receipt=(await call(financial+'/recibo',admin,{})).data.recibo;

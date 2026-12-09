@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {pilotConfig,assertFinanceReady,assertContractExclusionReady,assertContractDepotChangeReady} from './runtime-config.mjs';
+import {pilotConfig,assertFinanceReady,assertContractExclusionReady,assertContractDepotChangeReady,assertDirectorReleaseReady,clientesReady,contractContextReady,contractCustomersReady} from './runtime-config.mjs';
 import {createPilotApp} from './app.mjs';
 import {withDb} from '../src/auth-db.js';
 import {windowsPrincipal} from '../src/sql-runtime.js';
@@ -17,7 +17,10 @@ process.env.JETTA_MFA_KEY_HEX=privateConfig.mfaKey;
 process.env.JETTA_MFA_ENFORCE_CRITICAL='true';process.env.JETTA_MFA_REQUIRE_PRIVILEGED='true';
 await withDb(cfg,async db=>{
  await assertFinanceReady(cfg,db);
- await assertContractExclusionReady(cfg,db);await assertContractDepotChangeReady(cfg,db);
+ await assertContractExclusionReady(cfg,db);await assertContractDepotChangeReady(cfg,db);await assertDirectorReleaseReady(cfg,db);
+ cfg.clientes=await clientesReady(cfg,db);
+ cfg.contratacaoContexto=await contractContextReady(cfg,db);
+ cfg.contratacaoClientesMultiplos=cfg.contratacaoContexto&&await contractCustomersReady(db);
  if(cfg.pc04&&!(await db.query("SELECT 1 V FROM sys.key_constraints WHERE parent_object_id=OBJECT_ID('Operacao.Contratacao') AND name='UQ_PC04_DepositoNumero'")).length)throw Error('Numeração pendente; execute o upgrade administrativo com o piloto encerrado.');
 });
 // Fail closed if runtime ACLs accidentally expose launcher credentials or administrator data.

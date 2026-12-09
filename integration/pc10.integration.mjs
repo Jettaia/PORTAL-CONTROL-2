@@ -71,7 +71,7 @@ test('PC-10: correção, estorno, diferenças e concorrência com SQL real',{ski
   assert.equal((await detail(c1)).saldo,'0.00');assert.equal(Number((await detail(c1)).registro.Versao),3);
   await seedHistoricalAdjustment(c1,'revisar','180.00');
   let state=await detail(c1);assert.equal(state.saldo,'-150.00');assert.equal(state.podeRegularizar,false);
-  await request('/api/pc04/contratacoes/'+c1+'/conferir',{cookie:a,body:{versao:4}},409);
+  await request('/api/pc04/contratacoes/'+c1+'/conferir',{cookie:admin,body:{versao:4}},409);
   assert.equal((await detail(c1)).saldo,'-150.00');await seedHistoricalAdjustment(c1,'conferir');
   state=await detail(c1);assert.equal(state.saldo,'30.00');
   const regularize={versao:5,valor:'30.00',data:'2026-10-02',motivo:'Diferença paga',anexo:proof};

@@ -38,7 +38,7 @@ test('Contratações: Gestor vê, filtra e consulta a situação Pago', {timeout
   const situation=page.getByRole('combobox',{name:'Filtrar por Situação'});
   await page.waitForFunction(()=>document.querySelector('[data-pc04-filter=situacao]')?.value==='PAGO');
   assert.equal(queries.at(-1),'PAGO');
-  assert.deepEqual(await situation.locator('option').allTextContents(),['Todas as situações','Prontas para liberar','Aberta','Liberada','Pago','Cancelada']);
+  assert.deepEqual(await situation.locator('option').allTextContents(),['Todas as situações','Aberta','Liberada','Pago','Cancelada']);
   await row.getByRole('button',{name:'Serviço conferido'}).click();
   await page.locator('#pc04Dialog .pc04-dialog-header').getByText('Pago',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Fechar contratação'}).click();

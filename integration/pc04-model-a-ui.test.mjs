@@ -28,7 +28,7 @@ test('PC04 modelo A: popup, abas, operações reais, locks e encerramento seguro
    else if(p==='/api/pc04/contratacoes'&&req.method()==='GET')body={registros:empty?[]:expanded?Array.from({length:22},(_,i)=>({...row,Numero:1842-i,ContratacaoId:999+i,Prestador:i%2?row.Prestador:'Marcos Oliveira',Status:i%3===0?'LIBERADA':i%3===1?'ABERTA':'CANCELADA'})):[row],proximaPagina:null};
    else if(p==='/api/pc04/contratacoes/999'&&req.method()==='GET'){
     if(holdDetail){holdDetail=false;await new Promise(r=>releaseDetail=r);}
-    body={registro:row,eventos:events,podeOperar:operating,pc05:true,codigoRegistro:'0123',podeRegistrarHorariosDireto:true};
+    body={registro:row,eventos:events,podeOperar:operating,podeLiberar:operating,pc05:true,codigoRegistro:'0123',podeRegistrarHorariosDireto:true};
    }else if(req.method()==='POST'){
     const data=req.postDataJSON();writes.push({p,data});
     if(p==='/api/pc04/contratacoes'){assert.equal(data.valor,'180.00');body={resultado:row};}

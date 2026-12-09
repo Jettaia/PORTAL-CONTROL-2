@@ -18,6 +18,10 @@ test('prévia: navegação real sem registros e sem gravação',async()=>{
   browser=await chromium.launch({channel,headless:true});
   const page=await browser.newPage({viewport:{width:1440,height:1000}}),errors=[],apiFailures=[],writes=[];
   page.setDefaultTimeout(10000);
+  await page.route('**/pc03.js',async route=>{
+   await page.waitForFunction(()=>window.jettaAccount?.pc03===true);
+   await route.continue();
+  });
   page.on('pageerror',e=>errors.push(e.message));
   page.on('response',r=>{if(new URL(r.url()).pathname.startsWith('/api/')&&r.status()>=400)apiFailures.push(`${r.status()} ${new URL(r.url()).pathname}`);});
   page.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/')&&!['GET','HEAD'].includes(r.method()))writes.push(r.method()+' '+new URL(r.url()).pathname);});

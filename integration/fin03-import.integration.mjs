@@ -1,3 +1,4 @@
+import {ageReleaseFixture} from './contract-release-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -43,6 +44,7 @@ test('FIN03 importação: QR digitalizado, prévia sem escrita, vínculos, autor
   const create=async(depot,day)=>{
    let c=(await request('/api/pc04/contratacoes',admin,{depositoId:depot,prestadorId:1,tipoServicoId:1,gestorId:1,dataServico:day,inicioPrevisto:day+'T08:00',fimPrevisto:day+'T12:00',valor:'175.25',motivo:'Contratação retroativa sintética para teste de importação'},201)).data.resultado;
    c=(await request(`/api/pc04/contratacoes/${c.ContratacaoId}/horarios`,admin,{versao:Number(c.Versao),entradaReal:day+'T08:00',saidaReal:day+'T10:00',motivo:'Dados sintéticos'})).data.resultado;
+   await ageReleaseFixture(db,c.ContratacaoId);
    return (await request(`/api/pc04/contratacoes/${c.ContratacaoId}/conferir`,admin,{versao:Number(c.Versao)})).data.resultado;
   };
   const a=await create(1,'2026-11-01'),b=await create(2,'2026-11-02'),stale=await create(1,'2026-11-03');
@@ -111,6 +113,7 @@ test('FIN03 importação: QR digitalizado, prévia sem escrita, vínculos, autor
   await page.getByLabel('PDF com recibos assinados').setInputFiles({name:'assinados.pdf',mimeType:'application/pdf',buffer:bytes});
   await page.getByRole('button',{name:'Analisar PDF',exact:true}).click();
   await page.getByRole('heading',{name:'Conferir recibos assinados',exact:true}).waitFor({timeout:120000});
+  assert.equal(await page.getByRole('button',{name:'Vincular páginas',exact:true}).count(),0);
   await page.getByRole('button',{name:'Conferir páginas 1',exact:true}).click();
   await page.locator('#fin03ImportViewer img').first().waitFor();
   await page.waitForFunction(()=>[...document.querySelectorAll('#fin03ImportViewer img')].every(img=>img.complete&&img.naturalWidth>0));

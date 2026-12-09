@@ -1,8 +1,32 @@
 import {pilotDatabase} from '../src/pilot-target.js';
+export async function clientesReady(cfg, db) {
+ if(!cfg.pc01||!cfg.pc02)return false;
+ const [row]=await db.query("SELECT CASE WHEN OBJECT_ID(N'Cadastro.Cliente',N'U') IS NOT NULL AND OBJECT_ID(N'Cadastro.ClienteDeposito',N'U') IS NOT NULL THEN 1 ELSE 0 END Pronto");
+ return Number(row?.Pronto)===1;
+}
+export async function contractContextReady(cfg, db){
+ if(!cfg.pc04||!cfg.clientes)return false;
+ const [row]=await db.query("SELECT CASE WHEN OBJECT_ID(N'Operacao.ContratacaoContexto',N'U') IS NOT NULL THEN 1 ELSE 0 END Pronto");
+ return Number(row?.Pronto)===1;
+}
+export async function contractCustomersReady(db){
+ const [row]=await db.query("SELECT CASE WHEN OBJECT_ID(N'Operacao.ContratacaoCliente',N'U') IS NOT NULL THEN 1 ELSE 0 END Pronto");
+ return Number(row?.Pronto)===1;
+}
 export async function assertContractDepotChangeReady(cfg,db){
  if(!cfg.pc04)return;
  const row=(await db.query("SELECT CASE WHEN OBJECT_ID(N'Operacao.ContratacaoNumeroTransferido',N'U') IS NOT NULL AND OBJECT_ID(N'Operacao.CK_PC04_DepositoEvento',N'C') IS NOT NULL THEN 1 ELSE 0 END Pronto"))[0];
  if(Number(row?.Pronto)!==1)throw Error('Alteração de depósito pendente: aplique a migração 46 antes de iniciar o portal.');
+}
+export async function directorReleaseReady(db){
+ const [row]=await db.query(`SELECT CASE WHEN OBJECT_ID(N'Operacao.ContratacaoLiberacaoAntecipada',N'U') IS NOT NULL
+  AND OBJECT_ID(N'Seguranca.NotificacaoLiberacaoLeitura',N'U') IS NOT NULL
+  AND OBJECT_ID(N'Seguranca.NotificacaoLiberacaoResultadoLeitura',N'U') IS NOT NULL
+  AND EXISTS(SELECT 1 FROM Seguranca.PerfilAcesso WHERE Codigo='PC01_DIRETOR' AND Ativo=1) THEN 1 ELSE 0 END Pronto`);
+ return Number(row?.Pronto)===1;
+}
+export async function assertDirectorReleaseReady(cfg,db){
+ if(cfg.pc04&&!await directorReleaseReady(db))throw Error('Liberação antecipada pendente: aplique as migrações 52 e 53 antes de iniciar o portal.');
 }
 export async function assertContractExclusionReady(cfg,db){
  if(!cfg.pc04)return;

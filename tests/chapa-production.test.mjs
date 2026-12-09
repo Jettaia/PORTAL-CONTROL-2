@@ -47,6 +47,7 @@ test('HTTP real isola /chapa, recusa origem/proxy e serve recursos prefixados',a
  try{
   const page=await request(base+'/chapa/',{headers});assert.equal(page.status,200);
   const html=await page.text();assert.match(html,/src="\/chapa\/app.js"/);assert.doesNotMatch(html,/src="\/app.js"/);
+  assert.match(html,/<body[^>]*\bdata-clientes-local\b/);
   assert.match(page.headers.get('content-security-policy'),/default-src 'self'/);assert.match(page.headers.get('strict-transport-security'),/max-age=/);
   const js=await (await request(base+'/chapa/app.js',{headers})).text();assert.match(js,/\/chapa\/api\/auth\/login/);
   const fin=await (await request(base+'/chapa/fin01.js',{headers})).text();assert.match(fin,/join\('\/'\)/);
@@ -59,6 +60,7 @@ test('HTTP real isola /chapa, recusa origem/proxy e serve recursos prefixados',a
   for(const p of ['/api/health','/','/chapax/api/health','/chapa/pilot/setup','/chapa/api/admin/diagnostico','/chapa/api/final-lab/status'])assert.equal((await request(base+p,{headers})).status,404,p);
   assert.equal((await request(base+'/chapa/api/health',{headers})).status,200);
   assert.equal((await request(base+'/chapa/api/auth/me',{headers})).status,401);
+  assert.equal((await request(base+'/chapa/api/clientes',{headers})).status,401);
   assert.equal((await request(base+'/chapa/api/pc05/tablet/status',{headers:{...headers,cookie:'__Secure-jetta_chapa_session='+('a'.repeat(64))}})).status,403);
   assert.equal((await request(base+'/chapa/',{headers:{...headers,host:'evil.invalid'}})).status,400);
   assert.equal((await request(base+'/chapa/',{headers:{...headers,'x-forwarded-proto':'http'}})).status,400);
@@ -98,6 +100,7 @@ test('HTTP real atende /prestadores com e sem barra, com arquivos e sessão pró
  assert.match(clearCookie(config),/^__Secure-jetta_prestadores_session=;.*Path=\/prestadores; Max-Age=0/);
  assert.equal(parseSessionCookie(oldCookie,config),null);
  assert.equal((await request(base+basePath+'/api/auth/me',{headers:{...headers,cookie:oldCookie}})).status,401);
+ assert.equal((await request(base+basePath+'/api/clientes',{headers})).status,401);
  assert.equal((await request(base+basePath+'/api/health',{headers})).status,200);
  for(const suffix of ['/chapa/','/prestadores-externos/','/prestadores/pilot/setup','/prestadores/api/admin/diagnostico']){
   assert.equal((await request(base+suffix,{headers})).status,404,suffix);

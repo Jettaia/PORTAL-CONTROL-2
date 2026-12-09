@@ -1,3 +1,4 @@
+import {ageReleaseFixture} from './contract-release-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -23,10 +24,10 @@ test('FIN04: liberação HTTP sem ledger legado, isolamento e fluxo financeiro i
   for(const [name,role,depots] of [['gestorA','GESTOR',[1]],['gestorB','GESTOR',[2]],['financeiro','FINANCEIRO',[]]]){await call('/api/pc01/usuarios',admin,{nome:name,email:name+'@example.test',funcoes:[role],depositos:depots,ativo:true,senha:password},201);actors[name]=await login(name+'@example.test');}
   await db.query('UPDATE Seguranca.UsuarioDeposito SET RevogadoEmUtc=SYSUTCDATETIME() WHERE UsuarioId=1');
   const create=async(day)=>{let c=(await call('/api/pc04/contratacoes',admin,{depositoId:1,prestadorId:1,tipoServicoId:1,gestorId:1,dataServico:day,inicioPrevisto:day+'T08:00',fimPrevisto:day+'T12:00',valor:'175.25',motivo:'Contratação de teste'},201)).data.resultado;c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/horarios`,admin,{versao:Number(c.Versao),entradaReal:day+'T08:00',saidaReal:day+'T10:00',motivo:'Dados reais'})).data.resultado;return c;};
-  let c=await create('2026-11-01');
+  let c=await create('2026-11-01');await ageReleaseFixture(db,c.ContratacaoId);
   c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/conferir`,admin,{versao:Number(c.Versao)})).data.resultado;
   // Even stale configuration cannot reactivate the retired ledger side effects.
-  cfg.pc10=true;let second=await create('2026-11-02');second=(await call(`/api/pc04/contratacoes/${second.ContratacaoId}/conferir`,admin,{versao:Number(second.Versao)})).data.resultado;
+  cfg.pc10=true;let second=await create('2026-11-02');await ageReleaseFixture(db,second.ContratacaoId);second=(await call(`/api/pc04/contratacoes/${second.ContratacaoId}/conferir`,admin,{versao:Number(second.Versao)})).data.resultado;
   assert.equal(Number((await db.query('SELECT COUNT(*) N FROM Financeiro.PC10Movimento'))[0].N),0);
   const root=`/api/financeiro/contratacoes/${c.ContratacaoId}`;
   assert.equal((await call(root,actors.financeiro)).data.registro.Situacao,'AGUARDANDO_PAGAMENTO');await call(root,actors.gestorA,undefined,403);await call(root,actors.gestorB,undefined,403);

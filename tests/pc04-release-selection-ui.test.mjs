@@ -18,16 +18,16 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  const base={DepositoId:1,Deposito:'Depósito A',DataServico:'2026-12-03',Status:'ABERTA',EntradaReal:'2026-12-03T22:15',SaidaReal:'2026-12-04T06:05',Valor:'0.10',Versao:7};
  const rows=[{Valor:'1200.20'},{},{SaidaReal:null},{HorarioPendenteId:8},{Status:'LIBERADA'},{Status:'CANCELADA'},{PagoEmUtc:'2026-12-04T10:00'},{LiberacaoBloqueada:true},{Valor:'0.40'},{},{}]
   .map((overrides,index)=>({...base,ContratacaoId:index+1,Numero:index+1,Prestador:'Prestador '+(index+1),...overrides}));
- let operational=true,holdWrite;
+ let operational=true,manager=false,holdWrite;
  await page.route('**/api/**',async route=>{
   const req=route.request(),url=new URL(req.url());
   let body={registros:[]};
   if(url.pathname==='/api/auth/me'){
-   const role=operational?'GESTOR':'FINANCEIRO';
+   const role=operational?(manager?'GESTOR':'COORDENADOR'):'FINANCEIRO';
    body={usuario:{id:1,nome:'Usuário teste',perfil:role,funcoes:[role],pc04:true},mfa:{necessarioParaAcoesSensiveis:false}};
   }
   if(url.pathname==='/api/mfa/status')body={enabled:false};
-  if(url.pathname==='/api/pc04/catalogo')body={podeOperar:operational,depositos:[]};
+  if(url.pathname==='/api/pc04/catalogo')body={podeOperar:operational,podeLiberar:operational&&!manager,depositos:[]};
   if(url.pathname==='/api/pc04/contratacoes'){
    const nextPage=url.searchParams.has('antes');
    const situation=url.searchParams.get('situacao');
@@ -36,8 +36,9 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
    let records=pageRows;
    if(cancelled)records=rows.filter(row=>row.Status==='CANCELADA');
    if(situation==='PRONTAS_PARA_LIBERAR')records=pageRows.filter(row=>[1,2,9,10,11].includes(row.ContratacaoId)&&row.Status==='ABERTA');
-   body={podeOperar:operational,registros:records,proximaPagina:nextPage||cancelled?null:'1'};
+   body={podeOperar:operational,podeLiberar:operational&&!manager,registros:records,proximaPagina:nextPage||cancelled?null:'1'};
   }
+  if(url.pathname==='/api/pc04/contratacoes/1'&&req.method()==='GET')body={registro:rows[0],podeOperar:operational,podeLiberar:operational&&!manager};
   const match=/^\/api\/pc04\/contratacoes\/(\d+)\/conferir$/.exec(url.pathname);
   if(req.method()==='POST'&&match){
    const id=Number(match[1]);
@@ -156,5 +157,83 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  assert.equal(await selectAll.count(),0);
  assert.equal(await situation.getByRole('option',{name:'Prontas para liberar',exact:true}).count(),0);
  assert.equal(await checkbox(2).count(),0);
+
+ operational=true;manager=true;rows[0].Status='ABERTA';rows[0].PrazoMinimoCumprido=1;
+ await page.goto(url.replace('/#','/?consulta=gestor#'));
+ await page.getByRole('button',{name:'Nova contratação',exact:true}).waitFor();
+ assert.equal(await release.count(),0);
+ assert.equal(await selectAll.count(),0);
+ assert.equal(await situation.getByRole('option',{name:'Prontas para liberar',exact:true}).count(),0);
+ await page.getByRole('button',{name:'Prestador 1',exact:true}).click();
+ const managerDetail=page.getByRole('dialog',{name:'Contratação #1'});
+ await managerDetail.getByRole('tab',{name:'Valor',exact:true}).waitFor();
+ assert.equal(await managerDetail.getByRole('button',{name:'Conferir e liberar para pagamento',exact:true}).count(),0);
+ await managerDetail.getByRole('tab',{name:'Valor',exact:true}).click();
+ assert.ok(await managerDetail.getByRole('button',{name:'Revisar valor',exact:true}).isEnabled());
+ assert.deepEqual(errors,[]);
+});
+
+test('PC04 solicita exceção como Coordenador e o Diretor decide pelo sininho',async t=>{
+ const app=express();app.use(express.static('public'));
+ const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
+ t.after(()=>{server.closeAllConnections();server.close();});
+ const browser=await chromium.launch({channel:process.platform==='win32'?'msedge':undefined,headless:true});
+ t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:390,height:844},locale:'pt-BR'});
+ page.setDefaultTimeout(8000);
+ const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ const row={ContratacaoId:11,Numero:11,DepositoId:2,Deposito:'Depósito B',Prestador:'Maria Teste',DataServico:'2026-12-09',Status:'ABERTA',EntradaReal:'2026-12-09T08:00',SaidaReal:'2026-12-09T14:00',Valor:'150.00',Versao:3,PrazoMinimoCumprido:0,LiberacaoDisponivelEmUtc:'2026-12-09T19:30:00Z'};
+ let profile='COORDENADOR',exception=null,outcomeRead=false;const writes=[];
+ await page.route('**/api/**',async route=>{
+  const req=route.request(),path=new URL(req.url()).pathname,director=profile==='DIRETOR';
+  let body={registros:[]};
+  if(path==='/api/auth/me')body={usuario:{id:director?2:1,nome:profile,perfil:profile,funcoes:[profile],pc04:true},mfa:{necessarioParaAcoesSensiveis:false}};
+  else if(path==='/api/mfa/status')body={enabled:false};
+  else if(path==='/api/pc04/catalogo')body={podeOperar:true,podeLiberar:true,podeLiberarAntesDoPrazo:director,depositos:[],supervisaoGlobal:director};
+  else if(path==='/api/pc04/contratacoes')body={podeOperar:true,podeLiberar:true,registros:[row]};
+  else if(path==='/api/pc04/contratacoes/11')body={registro:row,podeOperar:!director,podeLiberar:true,podeLiberarAntesDoPrazo:director,podeSolicitarAntecipacao:!director,podeDecidirAntecipacao:director,liberacaoAntecipada:exception};
+  else if(path.endsWith('/solicitar-liberacao-antecipada')){
+   const input=req.postDataJSON();writes.push(input);exception={SolicitacaoId:5,Status:'PENDENTE',Motivo:input.motivo};body={resultado:row};
+  }else if(path.endsWith('/liberacao-antecipada/5/decidir')){
+   writes.push(req.postDataJSON());exception.Status='APROVADA';row.Status='LIBERADA';row.Versao++;body={resultado:row};
+  }else if(path==='/api/notificacoes'&&exception&&(director||exception.Status==='APROVADA')){
+   const Tipo=director?'LIBERACAO':'LIBERACAO_RESULTADO';
+   body={naoLidas:outcomeRead?0:1,registros:[{...exception,Id:'5-'+Tipo,Tipo,Lida:outcomeRead,ContratacaoId:11,Numero:11,Prestador:row.Prestador,Deposito:row.Deposito,Solicitante:'Coordenador Teste',CriadoEmUtc:'2026-12-09T17:00:00'}]};
+  }else if(path==='/api/notificacoes/5-LIBERACAO_RESULTADO/lida'){
+   outcomeRead=true;body={ok:true};
+  }
+  await route.fulfill({json:body});
+ });
+ const url=`http://127.0.0.1:${server.address().port}/`;
+ await page.goto(url+'#contratacoes');
+ const box=page.getByRole('checkbox',{name:/Selecionar contratação 11/});await box.waitFor();assert.ok(await box.isDisabled());
+ await page.getByRole('button',{name:'Maria Teste',exact:true}).click();
+ const detail=page.getByRole('dialog',{name:'Contratação #11'});
+ await detail.getByText(/Liberação normal a partir de/).waitFor();
+ assert.ok(await detail.getByRole('button',{name:'Conferir e liberar para pagamento',exact:true}).isDisabled());
+ await detail.getByLabel('Justificativa',{exact:true}).fill('Solicitação operacional urgente');
+ await detail.getByRole('button',{name:'Solicitar liberação antecipada',exact:true}).click();
+ await detail.getByText('Aguardando análise de Diretor ou Admin.').waitFor();
+ assert.equal(await detail.getByRole('button',{name:'Aprovar e liberar para pagamento'}).count(),0);
+ assert.equal(await detail.evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);
+
+ profile='DIRETOR';await page.goto(url+'?diretor=1#contratacoes');
+ await box.check();
+ await page.getByRole('button',{name:/Liberar selecionadas para pagamento/}).click();
+ const preview=page.getByRole('dialog',{name:'Prévia da liberação'});
+ assert.ok(await preview.getByRole('button',{name:'Confirmar liberação'}).isEnabled());
+ await preview.getByRole('button',{name:'Voltar',exact:true}).click();
+ await page.locator('#notificationsToggle').click();
+ await page.getByRole('button',{name:/Coordenador Teste solicitou liberação antecipada/}).click();
+ await detail.getByText('Solicitação operacional urgente').waitFor();
+ assert.equal(await detail.getByRole('button',{name:'Solicitar liberação antecipada'}).count(),0);
+ await detail.getByRole('button',{name:'Aprovar e liberar para pagamento',exact:true}).click();
+ await detail.getByText('Solicitação aprovada e contratação liberada.').waitFor();
+ assert.deepEqual(writes,[{versao:3,motivo:'Solicitação operacional urgente'},{versao:3,aprovar:true}]);
+ profile='COORDENADOR';await page.goto(url+'?coordenador=1#contratacoes');
+ await page.getByRole('button',{name:'Notificações: 1 não lidas',exact:true}).click();
+ await page.getByRole('button',{name:/Sua solicitação de liberação antecipada foi aprovada/}).click();
+ await detail.getByText('Contratação já liberada para pagamento.',{exact:false}).waitFor();
+ assert.equal(outcomeRead,true);
  assert.deepEqual(errors,[]);
 });

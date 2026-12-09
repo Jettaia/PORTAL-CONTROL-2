@@ -114,6 +114,22 @@
 #pc04Page #pc04Panel #pc04Dialog[data-mode=create] .pc04-dialog-body{padding:0;min-height:0}
 #pc04Page #pc04Panel #pc04Dialog[data-mode=create] .pc04-card{padding:0;margin:0;border:0;background:transparent}
 #pc04Page #pc04Panel #pc04Dialog[data-mode=create] .pc04-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 18px}
+#pc04Page #pc04Panel .pc04-create-observacao,#pc04Page #pc04Panel .pc04-summary-observacao{grid-column:1/-1}
+#pc04Page #pc04Panel .pc04-create-observacao textarea{resize:vertical;font:inherit;font-size:13px;line-height:1.5}
+#pc04Page #pc04Panel .pc04-summary-observacao dd{white-space:pre-wrap}
+#pc04Page #pc04Panel .pc04-summary-customers{margin:0;padding-inline-start:17px}
+#pc04Page #pc04Panel .pc04-create-deposito{align-self:start}
+#pc04Page #pc04Panel .pc04-client-picker{min-width:0;padding:0;margin:0;border:0}
+#pc04Page #pc04Panel .pc04-client-picker legend{padding:0;margin:0 0 8px;font-size:12px;color:#3a536c}
+#pc04Page #pc04Panel .pc04-client-picker details{position:relative}
+#pc04Page #pc04Panel .pc04-client-picker :is(summary,.pc04-client-empty){min-height:44px;padding:12px;margin:0;border:1px solid #ced9e3;border-radius:7px;background:#fff;font-size:13px;line-height:18px}
+#pc04Page #pc04Panel .pc04-client-picker summary{cursor:pointer}
+#pc04Page #pc04Panel .pc04-client-picker summary:focus-visible{outline:3px solid var(--jc-accent,#ed8b36);outline-offset:2px}
+#pc04Page #pc04Panel .pc04-client-picker .pc04-client-empty{color:#506780;background:#f5f8fb}
+#pc04Page #pc04Panel .pc04-client-options{position:absolute;top:calc(100% + 4px);inset-inline:0;z-index:4;max-height:190px;overflow-y:auto;overscroll-behavior:contain;padding:4px;border:1px solid #ced9e3;border-radius:7px;background:#fff;box-shadow:0 8px 24px #102c491a}
+#pc04Page #pc04Panel .pc04-client-options label{display:flex;flex-direction:row;align-items:center;min-height:42px;padding:6px 8px;overflow-wrap:anywhere;cursor:pointer}
+#pc04Page #pc04Panel .pc04-client-options label:hover{background:#f5f8fb}
+#pc04Page #pc04Panel .pc04-client-options input[type=checkbox]{width:16px;height:16px;min-height:0;flex:none;margin:0;padding:0;accent-color:var(--jc-navy,#113d68)}
 #pc04Page #pc04Panel #pc04Dialog[data-mode] label{font-size:12px;color:#3a536c;gap:8px}
 #pc04Page #pc04Panel #pc04Dialog[data-mode] :is(input,select){border-color:#ced9e3;background:white;padding:12px;font-size:13px;min-height:44px}
 #pc04Page #pc04Panel #pc04Dialog[data-mode=create] :is(#pc04Message,#pc04CreateMessage):empty{display:none}

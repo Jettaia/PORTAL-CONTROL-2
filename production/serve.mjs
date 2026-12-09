@@ -3,7 +3,7 @@ import path from 'node:path';
 import {productionConfig} from './config.mjs';
 import {createProductionApp} from './app.mjs';
 import {withDb} from '../src/auth-db.js';
-import {assertFinanceReady,assertContractExclusionReady,assertContractDepotChangeReady} from '../pilot-local/runtime-config.mjs';
+import {assertFinanceReady,assertContractExclusionReady,assertContractDepotChangeReady,assertDirectorReleaseReady,clientesReady,contractContextReady,contractCustomersReady} from '../pilot-local/runtime-config.mjs';
 
 const privateConfig=JSON.parse(fs.readFileSync(process.env.CHAPA_CONFIG||'/run/secrets/chapa-runtime.json','utf8'));
 const cfg=productionConfig(privateConfig);
@@ -13,6 +13,8 @@ await withDb(cfg,async db=>{
  await assertFinanceReady(cfg,db);
  await assertContractExclusionReady(cfg,db);
  await assertContractDepotChangeReady(cfg,db);
+ await assertDirectorReleaseReady(cfg,db);
+ if(!await clientesReady(cfg,db)||!await contractContextReady(cfg,db)||!await contractCustomersReady(db))throw Error('Cadastro de clientes pendente: aplique as migrações 49 a 51 antes de iniciar o portal.');
  const numbering=await db.query("SELECT 1 V FROM sys.key_constraints WHERE parent_object_id=OBJECT_ID('Operacao.Contratacao') AND name='UQ_PC04_DepositoNumero'");
  if(!numbering.length)throw Error('Schema de produção incompleto');
 });

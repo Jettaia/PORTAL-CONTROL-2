@@ -1,3 +1,4 @@
+import {ageReleaseFixture} from './contract-release-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -49,7 +50,7 @@ test('FIN05: extrato HTTP/SQL real, totais exatos, criação local, pagamento e 
   assert.deepEqual((await read()).totais,{ValorDevido:'0.00',ValorPago:'0.00',Saldo:'0.00'});
   const create=async(depot,provider,day,value,release=true)=>{
    let c=(await call('/api/pc04/contratacoes',admin,{depositoId:depot,prestadorId:provider,tipoServicoId:1,gestorId:1,dataServico:day,inicioPrevisto:day+'T08:00',fimPrevisto:day+'T12:00',valor:value,motivo:'Contratação de teste'},201)).data.resultado;
-   if(release){c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/horarios`,admin,{versao:Number(c.Versao),entradaReal:day+'T08:00',saidaReal:day+'T10:00',motivo:'Dados reais'})).data.resultado;c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/conferir`,admin,{versao:Number(c.Versao)})).data.resultado;}
+   if(release){c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/horarios`,admin,{versao:Number(c.Versao),entradaReal:day+'T08:00',saidaReal:day+'T10:00',motivo:'Dados reais'})).data.resultado;await ageReleaseFixture(db,c.ContratacaoId);c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/conferir`,admin,{versao:Number(c.Versao)})).data.resultado;}
    return c;
   };
   const a=await create(1,1,'2026-11-01','100.10'),b=await create(2,1,'2026-11-02','200.20'),c=await create(2,2,'2026-11-03','50.05');

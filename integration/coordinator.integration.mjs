@@ -1,3 +1,4 @@
+import {ageReleaseFixture} from './contract-release-fixture.mjs';
 // Real authenticated HTTP and disposable SQL. Never writes test data to the installed pilot.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -76,6 +77,7 @@ test('COORDENADOR: cadastro, depósitos explícitos, supervisão, financeiro e r
   b=await change(b,coord.cookie,'horarios',hours(b));assert.equal(b.HorarioSolicitado,undefined);assert.equal(b.EntradaReal,hours(b).entradaReal);assert.equal(b.SaidaReal,hours(b).saidaReal);
   const directDetail=await detail(b);assert.equal(directDetail.podeRegistrarHorariosDireto,true);assert.equal(directDetail.solicitacoesHorarios.length,0);
   assert.ok(directDetail.eventos.some(e=>e.Acao==='HORARIOS'));
+  await ageReleaseFixture(db,a.ContratacaoId,b.ContratacaoId,c.ContratacaoId);
   let own;
   a=await change(a,coord.cookie,'conferir');b=await change(b,coord.cookie,'conferir');
   own=(await detail(c,admin)).solicitacoesHorarios.find(r=>r.Status==='PENDENTE');c=await decide(c,own,admin);c=await change(c,admin,'conferir');

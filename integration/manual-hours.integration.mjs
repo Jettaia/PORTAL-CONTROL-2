@@ -1,3 +1,4 @@
+import {ageReleaseFixture} from './contract-release-fixture.mjs';
 // Disposable SQL and actual authenticated HTTP; never connects to the installed pilot.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -50,7 +51,7 @@ test('horários: aprovação ADMIN, escopo, concorrência, recusa e bloqueio fin
   let d=await detail(c);assert.equal(d.podeAprovarHorarios,false);let pending=d.solicitacoesHorarios.find(r=>r.Status==='PENDENTE');assert.ok(pending);assert.equal(pending.Motivo,proposed(c.DataServico).motivo);
   await expect(path(c),b,undefined,404);await expect('/api/pc04/horarios-pendentes',a,undefined,403);await expect('/api/pc04/horarios-pendentes',finance,undefined,403);
   const queue=await expect('/api/pc04/horarios-pendentes',admin);assert.ok(queue.registros.some(r=>String(r.ContratacaoId)===String(c.ContratacaoId)&&r.Motivo===pending.Motivo));
-  await change(c,a,'conferir',{},409);await change(c,admin,'conferir',{},409);await change(c,a,'horarios',proposed(c.DataServico),409);
+  await change(c,a,'conferir',{},403);await change(c,admin,'conferir',{},409);await change(c,a,'horarios',proposed(c.DataServico),409);
   await decide(c,pending,true,a,403);await decide(c,pending,true,finance,403);
   await decide(c,pending,false);c=(await detail(c)).registro;assert.equal(c.EntradaReal,null);assert.equal((await detail(c)).solicitacoesHorarios.find(r=>String(r.SolicitacaoId)===String(pending.SolicitacaoId)).Status,'NEGADA');
   await decide(c,pending,true,admin,409);
@@ -61,7 +62,8 @@ test('horários: aprovação ADMIN, escopo, concorrência, recusa e bloqueio fin
   if(decision.Status==='NEGADA'){c=await change(c,a,'horarios',proposed(c.DataServico));pending=(await detail(c)).solicitacoesHorarios.find(r=>r.Status==='PENDENTE');await decide(c,pending,true);c=(await detail(c)).registro;}
   assert.equal(c.EntradaReal,proposed(c.DataServico).entradaReal);assert.equal(c.SaidaReal,proposed(c.DataServico).saidaReal);assert.equal(c.EntradaOrigem,'MANUAL');
   assert.equal(Number((await db.query('SELECT COUNT(*) N FROM Financeiro.PC10Movimento'))[0].N),0);
-  c=await change(c,a,'conferir');assert.equal(c.Status,'LIBERADA');assert.equal(Number(c.LiberacaoBloqueada),1);
+  await ageReleaseFixture(db,c.ContratacaoId);
+  c=await change(c,admin,'conferir');assert.equal(c.Status,'LIBERADA');assert.equal(Number(c.LiberacaoBloqueada),1);
   const before=JSON.stringify(await db.query(`SELECT * FROM Operacao.Contratacao WHERE ContratacaoId=${c.ContratacaoId}`),(_k,v)=>typeof v==='bigint'?String(v):v);
   for(const cookie of [a,admin])for(const [action,body] of [['horarios',proposed(c.DataServico)],['revisar',{valor:'999.00',motivo:'Tentativa depois da liberação'}],['cancelar',{motivo:'Tentativa depois da liberação'}]])await change(c,cookie,action,body,409);
   await expect('/api/pc05/contratacoes/'+c.ContratacaoId+'/tokens',a,{versao:Number(c.Versao),tipo:'ENTRADA'},409);

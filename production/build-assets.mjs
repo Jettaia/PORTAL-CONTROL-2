@@ -31,7 +31,7 @@ export function buildAssets(destination,basePath='/chapa'){
   text=text.replace(/(['"`])\/guide-images\//g,`$1${basePath}/guide-images/`);
   if(entry.name.endsWith('.html'))text=text.replace(htmlAbsolute,`$1${basePath}/`);
   if(entry.name.endsWith('.css'))text=text.replace(cssAbsolute,`$1${basePath}/`);
-  if(entry.name==='index.html')text=text.replaceAll('Ambiente local · Homologação','Produção · Portal Control').replaceAll('● Homologação','● Produção').replaceAll('Acesso local','Acesso seguro').replace('UX-01 Refinado v1.1.0 · Não liberado para produção','Gestão de serviços e prestadores').replace('</head>',`<link rel="stylesheet" href="${basePath}/production.css"></head>`);
+  if(entry.name==='index.html')text=text.replace('<body>','<body data-clientes-local>').replaceAll('Ambiente local · Homologação','Produção · Portal Control').replaceAll('● Homologação','● Produção').replaceAll('Acesso local','Acesso seguro').replace('UX-01 Refinado v1.1.0 · Não liberado para produção','Gestão de serviços e prestadores').replace('</head>',`<link rel="stylesheet" href="${basePath}/production.css"></head>`);
   fs.writeFileSync(to,text);
  }
  fs.writeFileSync(path.join(destination,'production.css'),'#showDiag,#diagBox{display:none!important}\n');

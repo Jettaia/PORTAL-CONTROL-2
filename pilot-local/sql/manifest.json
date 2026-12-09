@@ -1,5 +1,5 @@
 {
-  "version": "1.27.0-pc05-depot-link-copy",
+  "version": "1.32.0-early-release-outcome",
   "purpose": "PILOTO_LOCAL_FINANCEIRO_CONTRATACOES",
   "files": [
     {
@@ -261,6 +261,31 @@
       "file": "48-pc05-depot-link-copy.sql",
       "source": "pilot-local/pc05-depot-link-copy.sql",
       "sha256": "25a80818dd4896f42896acb826bcb2512a567e987e84469e95942c7dbf5d5fbc"
+    },
+    {
+      "file": "49-clientes.sql",
+      "source": "pilot-local/clientes.sql",
+      "sha256": "d4f7cea3aae3d743ec9fc8266160a15c6e41a2445f81f1d33f6da0fd29a67f5d"
+    },
+    {
+      "file": "50-contract-context.sql",
+      "source": "pilot-local/contract-context.sql",
+      "sha256": "b7876e2d612bc1ad529726a8516294dbd7f20e6a6fc12021dd9e2301a220ec87"
+    },
+    {
+      "file": "51-contract-customers.sql",
+      "source": "pilot-local/contract-customers.sql",
+      "sha256": "b383aae2452b0601275b61adfe480c77406dd8075965acb9c52b8ba26ba0ea0f"
+    },
+    {
+      "file": "52-director-release.sql",
+      "source": "pilot-local/director-release.sql",
+      "sha256": "dedb2705aebbb5967559b9b2c8d7cf9aa6ae6abe9570ffb98198302698e8a304"
+    },
+    {
+      "file": "53-early-release-outcome.sql",
+      "source": "pilot-local/early-release-outcome.sql",
+      "sha256": "9cf36711de4e18d13f1bb24a3c906b6c3409bf0b8164d9e4137ef04c68d08cf2"
     }
   ]
 }

@@ -14,6 +14,7 @@ test('PC-04 HTTP e serviço: ciclo individual, publicação e revisão preservam
  mountContracts(app,{pc01:true,pc02:true,pc03:true,pc04:true},{session:(req,res,next)=>{if(!req.get('x-user'))return res.sendStatus(401);req.user={id:req.get('x-user')==='bigint'?1n:req.get('x-user')==='bigint-overflow'?9007199254740992n:1};req.rawSession='pc04-test';next();},sameOrigin:(req,res,next)=>req.get('origin')==='http://local.test'?next():res.sendStatus(403)});
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>server.close());
  const call=(suffix='',body,headers={},resource='contratacoes')=>fetch(`http://127.0.0.1:${server.address().port}/api/pc04/${resource}${suffix}`,{method:body?'POST':'GET',headers:{'content-type':'application/json','x-user':'1',origin:'http://local.test',...headers},...(body?{body:JSON.stringify(body)}:{})});
+ const coordinator={...manager,Gestor:0,Coordenador:1};
  const prefix=(actor=manager)=>[[],[{R:0}],[actor],[{V:1}]];
  async function run({suffix='',body,status=200,queue,check,inspect,resource,headers={}}){
   let commits=0,rollbacks=0,begins=0;const sql=[];
@@ -43,18 +44,18 @@ test('PC-04 HTTP e serviço: ciclo individual, publicação e revisão preservam
  await t.test('catálogo de gestores por deposito autorizada',()=>run({resource:'catalogo',queue:[[],[manager],[{DepositoId:1,Nome:'Deposito A'}],[{DepositoId:1,Nome:'Deposito A'}],[{TipoServicoId:2,Nome:'Carga'}],[{PrestadorId:3,Nome:'Pessoa',CPF:'12345678901',DepositoId:1}],[{UsuarioId:9,Nome:'Gestor escolhido',DepositoId:1}]],check:r=>assert.deepEqual(r.gestores,[{UsuarioId:9,Nome:'Gestor escolhido',DepositoId:1}])}));
  await t.test('depósito selecionado usa ID exato e conserva escopo',()=>run({suffix:'?depositoId=2',queue:[[],[manager],[]],inspect:sql=>{assert.match(sql.at(-1),/c.DepositoId=2/);assert.match(sql.at(-1),/uf.UsuarioId=1/);}}));
  await t.test('financeiro não recebe catálogo de gestores operacionais',()=>run({resource:'catalogo',queue:[[],[{UsuarioId:2,Adm:0,Gestor:0,Financeiro:1}],[{DepositoId:1,Nome:'Deposito A'}]],check:r=>{assert.equal(r.podeOperar,false);assert.deepEqual(r.gestores,[]);assert.deepEqual(r.depositosFiltro,[{DepositoId:1,Nome:'Deposito A'}]);}}));
- await t.test('não confere antes de ambos horários',()=>run({suffix:'/7/conferir',body:{versao:1},status:409,queue:[...prefix(),[original]],check:r=>assert.equal(r.erro,'HORARIOS_REAIS_OBRIGATORIOS')}));
+ await t.test('não confere antes de ambos horários',()=>run({suffix:'/7/conferir',body:{versao:1},status:409,queue:[...prefix(coordinator),[original]],check:r=>assert.equal(r.erro,'HORARIOS_REAIS_OBRIGATORIOS')}));
  for(const role of [manager,{...manager,Adm:1}])await t.test('edita previsão com data derivada: '+(role.Adm?'ADMIN':'GESTOR'),()=>run({suffix:'/7/previstos',body:{versao:1,inicioPrevisto:'2026-10-30T22:00',fimPrevisto:'2026-10-31T06:00'},queue:[...prefix(role),[original],[],[],[],[{...original,DataServico:'2026-10-30',InicioPrevisto:'2026-10-30T22:00',FimPrevisto:'2026-10-31T06:00',Versao:2}]],check:r=>assert.equal(r.resultado.DataServico,'2026-10-30'),inspect:sql=>{assert.match(sql.find(s=>s.startsWith('UPDATE Operacao.Contratacao SET')),/DataServico='2026-10-30'/);assert.ok(sql.some(s=>s.includes("'PREVISTOS'")));}}));
  await t.test('cria sem data separada',()=>run({body:{...creation,dataServico:undefined},status:201,queue:[...prefix(),[{DepositoId:1}],[{UsuarioId:1}],[{PrestadorId:3}],[{TipoServicoId:2}],[{ContratacaoId:7}],[],[],[original]],inspect:sql=>assert.match(sql.find(s=>s.startsWith('INSERT Operacao.Contratacao(')),/'2026-10-28'/)}));
- const timed={...original,EntradaReal:'2026-10-28T22:15',SaidaReal:'2026-10-29T03:00',Versao:2};
+ const timed={...original,EntradaReal:'2026-10-28T22:15',SaidaReal:'2026-10-29T03:00',Versao:2,PrazoMinimoCumprido:1};
+ await t.test('Gestor não pode liberar para pagamento mesmo com a contratação pronta',()=>run({suffix:'/7/conferir',body:{versao:2},status:403,queue:prefix(),check:r=>assert.equal(r.erro,'LIBERACAO_SEM_PERMISSAO')}));
  await t.test('gestor solicita horários sem alterar os horários reais',()=>run({suffix:'/7/horarios',body:{versao:1,entradaReal:timed.EntradaReal,saidaReal:timed.SaidaReal,motivo:'Esquecimento'},queue:[...prefix(),[original],[{SolicitacaoId:5}],[],[],[],[{...original,Versao:2,HorarioPendenteId:5}]],check:r=>{assert.equal(r.resultado.HorarioSolicitado,true);assert.equal(r.resultado.EntradaReal,null);},inspect:sql=>{assert.ok(sql.some(s=>s.startsWith('INSERT Operacao.ContratacaoHorarioSolicitacao')));assert.ok(!sql.some(s=>s.startsWith('UPDATE Operacao.Contratacao SET EntradaReal')));}}));
- await t.test('pendência impede conferência apesar de horários válidos antigos',()=>run({suffix:'/7/conferir',body:{versao:2},status:409,queue:[...prefix(),[{...timed,HorarioPendenteId:5}]],check:r=>assert.equal(r.erro,'HORARIOS_PENDENTES_APROVACAO')}));
+ await t.test('pendência impede conferência apesar de horários válidos antigos',()=>run({suffix:'/7/conferir',body:{versao:2},status:409,queue:[...prefix(coordinator),[{...timed,HorarioPendenteId:5}]],check:r=>assert.equal(r.erro,'HORARIOS_PENDENTES_APROVACAO')}));
  await t.test('gestor não decide aprovação',()=>run({suffix:'/7/horarios/5/decidir',body:{versao:2,aprovar:true},status:403,queue:[...prefix()],check:r=>assert.equal(r.erro,'SOMENTE_ADM')}));
  const admin={...manager,Adm:1};
  await t.test('somente admin justifica criação e mudança de data retroativa após a meia-noite em Brasília',async()=>{
   t.mock.timers.setTime(Date.parse('2026-10-29T03:00:00Z'));
   try{
-   const coordinator={...manager,Gestor:0,Coordenador:1};
    const edit={versao:1,inicioPrevisto:creation.inicioPrevisto,fimPrevisto:creation.fimPrevisto};
    const future={...original,DataServico:'2026-10-30'};
    const noWrites=sql=>assert.ok(!sql.some(q=>/^(INSERT|UPDATE)/.test(q)));
@@ -82,7 +83,7 @@ test('PC-04 HTTP e serviço: ciclo individual, publicação e revisão preservam
   }
  });
  await t.test('ADMIN grava diretamente sem alterar diária',()=>run({suffix:'/7/horarios',body:{versao:1,entradaReal:timed.EntradaReal,saidaReal:timed.SaidaReal,motivo:'Saída acordada'},queue:[...prefix(admin),[original],[],[],[],[timed]],check:r=>assert.equal(r.resultado.Valor,'150.00'),inspect:sql=>{const update=sql.find(s=>s.startsWith('UPDATE Operacao.Contratacao'));assert.ok(!/Valor\s*=/.test(update));assert.ok(sql.some(s=>s.includes('INSERT Operacao.ContratacaoEvento')));}}));
- const coordinator={...manager,Gestor:0,Coordenador:1};
+
  await t.test('API recusa saída prevista anterior na criação ou edição antes de acessar o banco',async()=>{
   for(const fimPrevisto of ['2026-10-27T23:59','2026-10-28T21:59','2026-10-28T22:00']){
    const check=r=>assert.equal(r.erro,'PERIODO_INVALIDO');
@@ -91,7 +92,7 @@ test('PC-04 HTTP e serviço: ciclo individual, publicação e revisão preservam
   }
  });
  await t.test('COORDENADOR grava diretamente com motivo e sem solicitação',()=>run({suffix:'/7/horarios',body:{versao:1,entradaReal:timed.EntradaReal,saidaReal:timed.SaidaReal,motivo:'Tablet indisponível'},queue:[...prefix(coordinator),[original],[],[],[],[timed]],check:r=>{assert.equal(r.resultado.HorarioSolicitado,undefined);assert.equal(r.resultado.EntradaReal,timed.EntradaReal);assert.equal(r.resultado.SaidaReal,timed.SaidaReal);assert.equal(r.resultado.Valor,'150.00');},inspect:sql=>{assert.ok(!sql.some(s=>s.startsWith('INSERT Operacao.ContratacaoHorarioSolicitacao')));assert.ok(sql.some(s=>s.includes("EntradaOrigem='MANUAL'")));assert.ok(sql.some(s=>s.includes(Buffer.from('Tablet indisponível','utf16le').toString('hex'))&&s.includes('ContratacaoEvento')));}}));
- await t.test('detalhe do coordenador permite horários diretos',()=>run({suffix:'/7',queue:[[],[coordinator],[original],[{DepositoId:1}],[],[]],check:r=>assert.equal(r.podeRegistrarHorariosDireto,true)}));
+ await t.test('detalhe do coordenador permite horários diretos',()=>run({suffix:'/7',queue:[[],[coordinator],[original],[{DepositoId:1}],[],[],[]],check:r=>assert.equal(r.podeRegistrarHorariosDireto,true)}));
  await t.test('coordenador não altera horários fora do depósito autorizado',()=>run({suffix:'/7/horarios',body:{versao:1,entradaReal:timed.EntradaReal,saidaReal:timed.SaidaReal,motivo:'Correção'},status:404,queue:[...prefix(coordinator),[]],check:r=>assert.equal(r.erro,'CONTRATACAO_INDISPONIVEL')}));
  const request={SolicitacaoId:5,SolicitanteId:2,Motivo:'Esquecimento',EntradaReal:timed.EntradaReal,SaidaReal:timed.SaidaReal};
  await t.test('ADMIN aprova horários e mantém contratação aberta',()=>run({suffix:'/7/horarios/5/decidir',body:{versao:2,aprovar:true},queue:[...prefix(admin),[{...original,Versao:2,HorarioPendenteId:5}],[request],[],[],[],[],[{...timed,Versao:3}]],check:r=>assert.equal(r.resultado.EntradaReal,timed.EntradaReal),inspect:sql=>{assert.ok(sql.some(s=>s.includes("Status='APROVADA'")));assert.ok(sql.some(s=>s.includes("EntradaOrigem='MANUAL'")));}}));
@@ -100,10 +101,10 @@ test('PC-04 HTTP e serviço: ciclo individual, publicação e revisão preservam
  await t.test('gestor não consulta fila global de horários',()=>run({resource:'horarios-pendentes',status:403,queue:[[],[manager]]}));
  await t.test('ADMIN consulta justificativa na fila',()=>run({resource:'horarios-pendentes',queue:[[],[admin],[request]],check:r=>assert.equal(r.registros[0].Motivo,'Esquecimento')}));
  const released={...timed,Status:'LIBERADA',ConferidoPor:1,LiberadoEmUtc:'2026-10-29T10:00:00',ValorLiberado:'150.00',Versao:3};
- await t.test('conferência publica exatamente valor sem alterar data serviço',()=>run({suffix:'/7/conferir',body:{versao:2},queue:[...prefix(),[timed],[],[],[],[released]],check:r=>{assert.equal(r.resultado.ValorLiberado,'150.00');assert.equal(r.resultado.DataServico,creation.dataServico);},inspect:sql=>assert.ok(sql.some(s=>s.includes('ValorLiberado=Valor')))}));
+ await t.test('conferência publica exatamente valor sem alterar data serviço',()=>run({suffix:'/7/conferir',body:{versao:2},queue:[...prefix(coordinator),[timed],[],[],[],[released]],check:r=>{assert.equal(r.resultado.ValorLiberado,'150.00');assert.equal(r.resultado.DataServico,creation.dataServico);},inspect:sql=>assert.ok(sql.some(s=>s.includes('ValorLiberado=Valor')))}));
  const revised={...released,Valor:'175.25',Status:'ABERTA',LiberadoEmUtc:null,ValorLiberado:null,ConferidoPor:null,Versao:4};
  await t.test('revisão antes da liberação preserva acordo aberto',()=>run({suffix:'/7/revisar',body:{versao:2,valor:'175.25',motivo:'Acordo corrigido'},queue:[...prefix(),[timed],[],[],[],[revised]],check:r=>{assert.equal(r.resultado.Status,'ABERTA');assert.equal(r.resultado.ValorLiberado,null);},inspect:sql=>assert.ok(sql.some(s=>s.includes('ValorLiberado=NULL')))}));
- await t.test('reconferência após revisão',()=>run({suffix:'/7/conferir',body:{versao:4},queue:[...prefix(),[revised],[],[],[],[{...revised,Status:'LIBERADA',ValorLiberado:'175.25',Versao:5}]],check:r=>assert.equal(r.resultado.ValorLiberado,'175.25')}));
+ await t.test('reconferência após revisão',()=>run({suffix:'/7/conferir',body:{versao:4},queue:[...prefix(coordinator),[revised],[],[],[],[{...revised,Status:'LIBERADA',ValorLiberado:'175.25',Versao:5}]],check:r=>assert.equal(r.resultado.ValorLiberado,'175.25')}));
  await t.test('cancela acordo aberto preservando número',()=>run({suffix:'/7/cancelar',body:{versao:2,motivo:'Serviço cancelado'},queue:[...prefix(),[timed],[],[],[],[{...timed,Status:'CANCELADA',ValorLiberado:null,Versao:3}]],check:r=>assert.equal(r.resultado.Numero,17),inspect:sql=>assert.ok(sql.every(s=>!s.startsWith('DELETE')))}));
  const cases=[
   ['financeiro não altera',{suffix:'/7/conferir',body:{versao:1},status:403,queue:[...prefix({UsuarioId:2,Adm:0,Gestor:0,Financeiro:1}).slice(0,3)]}],
@@ -113,11 +114,11 @@ test('PC-04 HTTP e serviço: ciclo individual, publicação e revisão preservam
   ['deposito alheia',{body:creation,status:403,queue:[...prefix(),[]]}],
   ['prestador inativo ou desvinculado não cria',{body:creation,status:409,queue:[...prefix(),[{DepositoId:1}],[{UsuarioId:9}],[]]}],
   ['tipo inativo não cria',{body:creation,status:409,queue:[...prefix(),[{DepositoId:1}],[{UsuarioId:9}],[{PrestadorId:3}],[]]}],
-  ['versão desatualizada',{suffix:'/7/conferir',body:{versao:1},status:409,queue:[...prefix(),[timed]]}],
+  ['versão desatualizada',{suffix:'/7/conferir',body:{versao:1},status:409,queue:[...prefix(coordinator),[timed]]}],
   ['registro fora do escopo',{suffix:'/7/cancelar',body:{versao:1,motivo:'Teste'},status:404,queue:[...prefix(),[]]}],
   ['pago preservado',{suffix:'/7/cancelar',body:{versao:3,motivo:'Teste'},status:409,queue:[...prefix(),[{...released,PagoEmUtc:'2026-10-29T11:00:00'}]]}],
   ['cancelado imutável',{suffix:'/7/revisar',body:{versao:1,valor:'200',motivo:'Teste'},status:409,queue:[...prefix(),[{...original,Status:'CANCELADA'}]]}],
-  ['falha auditoria reverte atualização e evento',{suffix:'/7/conferir',body:{versao:2},status:503,queue:[...prefix(),[timed],[],[],Error('audit unavailable')]}],
+  ['falha auditoria reverte atualização e evento',{suffix:'/7/conferir',body:{versao:2},status:503,queue:[...prefix(coordinator),[timed],[],[],Error('audit unavailable')]}],
   ['motivo vazio',{suffix:'/7/horarios',body:{versao:1,entradaReal:timed.EntradaReal,saidaReal:timed.SaidaReal,motivo:' '},status:400,queue:[]}],
   ['valor com fração excessiva',{body:{...creation,valor:'150.001'},status:400,queue:[]}],
   ['valor numérico não textual',{body:{...creation,valor:150},status:400,queue:[]}],
@@ -136,6 +137,6 @@ test('PC-04 HTTP e serviço: ciclo individual, publicação e revisão preservam
  await t.test('bloqueio persistente protege acordo reaberto historicamente',()=>run({suffix:'/7/revisar',body:{versao:2,valor:'200.00',motivo:'Reabertura'},status:409,queue:[...prefix(admin),[{...timed,LiberacaoBloqueada:1}]],check:r=>assert.equal(r.erro,'CONTRATACAO_LIBERADA_BLOQUEADA')}));
  await t.test('financeiro consulta somente liberadas dos depósitos vinculados sem poder operar',()=>run({queue:[[],[{UsuarioId:2,Adm:0,Gestor:0,Financeiro:1}],[released]],check:r=>{assert.equal(r.podeOperar,false);assert.equal(r.registros[0].Status,'LIBERADA');},inspect:sql=>{const query=sql.at(-1);assert.match(query,/UsuarioDeposito/);assert.match(query,/RevogadoEmUtc IS NULL/);assert.match(query,/AND \(c.Status='LIBERADA'\)/);}}));
  await t.test('detalhe financeiro retorna evento da liberação',()=>run({suffix:'/7',queue:[[],[{UsuarioId:2,Adm:0,Gestor:0,Financeiro:1}],[released],[{Acao:'CONFERIR',ValorLiberado:'150.00'}]],check:r=>{assert.equal(r.podeOperar,false);assert.equal(r.eventos[0].ValorLiberado,'150.00');}}));
- await t.test('conclusão histórica não exige cadastros/vínculo ativos',()=>run({suffix:'/7/conferir',body:{versao:2},queue:[...prefix(),[timed],[],[],[],[released]],inspect:sql=>assert.ok(sql.filter(s=>s.includes('Cadastro.')).every(s=>!s.includes('Ativo=1')||s.includes('Seguranca.Usuario')))}));
+ await t.test('conclusão histórica não exige cadastros/vínculo ativos',()=>run({suffix:'/7/conferir',body:{versao:2},queue:[...prefix(coordinator),[timed],[],[],[],[released]],inspect:sql=>assert.ok(sql.filter(s=>s.includes('Cadastro.')).every(s=>!s.includes('Ativo=1')||s.includes('Seguranca.Usuario')))}));
 });
 

@@ -80,6 +80,12 @@
   for(const el of [...detail.children]){const title=el.querySelector('h3')?.textContent||'';const key=title==='Horários previstos'||title==='Horários reais manuais'||el.classList.contains('pc04-approval-item')?'horarios':title==='Código de entrada e saída'?'tokens':el.classList.contains('pc04-depot-change')?'deposito':title==='Revisão do valor'?'valor':title==='Cancelamento da contratação'?'cancelamento':el.classList.contains('pc04-history')?'historico':'resumo';groups[key].append(el);}
   dialogCaption.textContent=r.Prestador;let context=dialogCaption.nextElementSibling;if(!context){context=make('small');dialogCaption.after(context);}context.textContent=(r.Deposito||'—')+' · '+(r.CentroCusto||'—')+' · '+displayDate(r.DataServico);const header=dialog.querySelector('.pc04-dialog-header');header.querySelector('.pc04-status')?.remove();header.insertBefore(statusBadge(situation(r)),header.lastChild);
   const facts=make('dl');facts.className='pc04-summary-primary';for(const [label,value]of [['Tipo de atividade',r.Tipo||'—'],['Gestor responsável',r.GestorResponsavel||'—'],['Data do serviço',displayDate(r.DataServico)],['Horário previsto',String(r.InicioPrevisto||'').slice(11,16)+' – '+String(r.FimPrevisto||'').slice(11,16)],['Horário real',r.EntradaReal?String(r.EntradaReal).slice(11,16)+' – '+(r.SaidaReal?String(r.SaidaReal).slice(11,16):'Não registrado'):'Não registrado'],['Valor combinado','R$ '+displayMoney(r.Valor)]]){const pair=make('div'),dd=make('dd',value);if(label==='Valor combinado')dd.className='pc04-total';pair.append(make('dt',label),dd);facts.append(pair);}groups.resumo.prepend(facts);const fullSummary=groups.resumo.querySelector('.pc04-summary');const extra=make('details');extra.className='pc04-extra-summary';extra.append(make('summary','Mais informações da contratação'),fullSummary);groups.resumo.append(extra);
+  if(r.Clientes?.length){
+   const pair=make('div'),value=make('dd'),list=make('ul');list.className='pc04-summary-customers';
+   for(const cliente of r.Clientes)list.append(make('li',cliente.Nome));
+   value.append(list);pair.append(make('dt',r.Clientes.length===1?'Cliente':'Clientes'),value);facts.append(pair);
+  }else if(r.Cliente){const pair=make('div');pair.append(make('dt','Cliente'),make('dd',r.Cliente));facts.append(pair);}
+  if(r.Observacao){const pair=make('div');pair.className='pc04-summary-observacao';pair.append(make('dt','Observação'),make('dd',r.Observacao));facts.append(pair);}
   const amount=groups.valor.querySelector('form');if(amount){const current=make('div');current.className='pc04-current-value';current.append(make('span','Valor atual'),make('strong','R$ '+displayMoney(r.Valor)));const intro=make('p','Registre o novo valor e a justificativa. O valor anterior permanece no histórico.');intro.className='pc04-editor-intro';amount.before(intro,current);}
   const cancel=groups.cancelamento.querySelector('form');if(cancel){groups.cancelamento.querySelector('h3').textContent='Cancelar contratação';const intro=make('p','O cancelamento encerra esta contratação e preserva os dados e o histórico. Informe o motivo antes de confirmar.');intro.className='pc04-editor-intro';cancel.before(intro);const check=make('label','Confirmo o cancelamento desta contratação.');check.className='pc04-check';const input=make('input');input.type='checkbox';input.required=true;input.disabled=r.Status!=='ABERTA';if(input.disabled)input.dataset.unavailable='true';check.prepend(input);cancel.insertBefore(check,cancel.querySelector('button[type=submit]'));}
   const release=[...groups.resumo.querySelectorAll('button')].find(b=>b.textContent==='Conferir e liberar para pagamento');if(release){const request=button('Conferir e liberar para pagamento');request.disabled=release.disabled;request.dataset.unavailable=release.dataset.unavailable;const confirmation=make('div');confirmation.className='pc04-release-confirm';confirmation.hidden=true;confirmation.append(make('p','Confirma a liberação de R$ '+displayMoney(r.Valor)+' para pagamento? Após liberar, as alterações ficam bloqueadas.'));release.textContent='Confirmar liberação';const next=make('div');next.className='pc04-next-step';const note=release.nextElementSibling;next.append(make('h3','Próximo passo'),make('p',r.HorarioPendenteId?'Aguarde a decisão da supervisão sobre os horários.':!r.EntradaReal?'Oriente o prestador a inserir os quatro primeiros dígitos do CPF no tablet ou informe os horários reais manualmente.':!r.SaidaReal?'Registre a saída para poder conferir e liberar o serviço.':'Confira os horários e o valor antes de liberar para pagamento.'));request.className='pc04-primary';release.className='pc04-primary';release.replaceWith(next);next.append(request,confirmation);if(note)next.append(note);confirmation.append(button('Voltar',()=>confirmation.hidden=true),release);request.onclick=()=>confirmation.hidden=false;}
@@ -96,7 +102,15 @@
   }
  });
  const errors={FILTRO_INVALIDO:'Confira os filtros informados.',DATA_INVALIDA:'Informe uma data válida para o filtro.',VALOR_INVALIDO:'Informe um valor com até duas casas decimais.',IDENTIFICADOR_INVALIDO:'Informe um número de contratação válido.',CAMPOS_INVALIDOS:'Confira os filtros informados.',GESTOR_RESPONSAVEL_FIXO:'Para o perfil Gestor, o responsável deve ser o próprio usuário conectado.',GESTOR_RESPONSAVEL_INDISPONIVEL:'Selecione um gestor ativo autorizado para o depósito.',GESTOR_NAO_AUTORIZADO:'Selecione um gestor ativo autorizado para o depósito.',REGISTRO_ALTERADO_ATUALIZE:'Outra pessoa alterou a contratação. Atualize a consulta antes de editar.',VERSAO_DESATUALIZADA:'Outra pessoa alterou a contratação. Atualize a consulta antes de editar.',CONTRATACAO_DUPLICADA:'Já existe contratação deste prestador para a data.',PRESTADOR_DATA_DUPLICADA:'Já existe contratação deste prestador para a data.',PERMISSAO_NEGADA:'Seu acesso não permite esta operação.',MFA_RECENTE_OBRIGATORIO:'Valide o MFA para continuar.',HORARIOS_REAIS_OBRIGATORIOS:'Registre a entrada e a saída reais antes de conferir.',PRESTADOR_JA_CONTRATADO_NA_DATA:'Já existe contratação deste prestador para a data.',DEPOSITO_NAO_AUTORIZADA:'Depósito inativo ou fora do seu acesso.',PRESTADOR_SEM_VINCULO_ATIVO:'Prestador inativo ou sem vínculo atual com o depósito.',TIPO_INATIVO:'Tipo de atividade inativo ou indisponível.',PERIODO_INVALIDO:'Confira a data e os horários previstos.',HORARIO_INVALIDO:'Confira os horários reais do serviço.',MOTIVO_OBRIGATORIO:'Informe o motivo da alteração.',HORARIOS_OBRIGATORIOS:'Registre a entrada e a saída reais antes de conferir.',CONTRATACAO_PAGA:'A contratação já foi paga. Esta alteração não está disponível.',CONTRATACOES_INDISPONIVEIS:'Não foi possível consultar ou salvar. Atualize a consulta antes de repetir.'};
- Object.assign(errors,{DEPOSITO_INALTERADO:'Selecione um depósito diferente do atual.',CONTRATACAO_PAGA_PRESERVADA:'Contratação paga: alteração indisponível.',CONTRATACAO_CANCELADA:'Contratação cancelada: alteração indisponível.',PERIODO_FILTRO_INVALIDO:'A data final do filtro deve ser igual ou posterior à data inicial.',EXPORTACAO_MUITOS_REGISTROS:'Há muitos registros para exportar. Use filtros mais específicos e tente novamente.',DATA_COM_HORARIOS_REAIS:'A data da entrada prevista deve manter o dia dos horários reais já registrados.',ENTRADA_OBRIGATORIA:'O token de entrada precisa ser usado antes de gerar a saída.',TOKEN_INDISPONIVEL:'Não é possível gerar token para este horário ou situação.',PC05_INDISPONIVEL:'Tokens indisponíveis. Atualize a consulta.',AUTORIZACAO_TABLET_INVALIDA:'Autorização do tablet indisponível ou já revogada.'});
+ Object.assign(errors,{
+  LIBERACAO_SEM_PERMISSAO:'Somente Coordenador, Diretor ou Admin pode liberar para pagamento.',
+  PRAZO_MINIMO_LIBERACAO:'O Coordenador pode liberar após cinco horas da criação da contratação.',
+  PRAZO_MINIMO_CUMPRIDO:'O prazo de cinco horas já terminou. Use a liberação normal.',
+  ANTECIPACAO_JA_SOLICITADA:'Já existe uma solicitação de liberação antecipada aguardando análise.',
+  ANTECIPACAO_SOMENTE_COORDENADOR:'Somente Coordenador pode solicitar liberação antecipada.',
+  ANTECIPACAO_SOMENTE_DIRETOR_ADMIN:'Somente Diretor e Admin podem decidir a liberação antecipada.'
+ });
+ Object.assign(errors,{CLIENTE_SEM_VINCULO_ATIVO:'O cliente não tem vínculo ativo com esse depósito. Atualize a consulta e escolha um cliente disponível.',OBSERVACAO_INVALIDA:'Informe uma observação de até 800 caracteres.',CONTEXTO_CONTRATACAO_INDISPONIVEL:'Cliente e observação estão indisponíveis. Atualize a consulta.',DEPOSITO_INALTERADO:'Selecione um depósito diferente do atual.',CONTRATACAO_PAGA_PRESERVADA:'Contratação paga: alteração indisponível.',CONTRATACAO_CANCELADA:'Contratação cancelada: alteração indisponível.',PERIODO_FILTRO_INVALIDO:'A data final do filtro deve ser igual ou posterior à data inicial.',EXPORTACAO_MUITOS_REGISTROS:'Há muitos registros para exportar. Use filtros mais específicos e tente novamente.',DATA_COM_HORARIOS_REAIS:'A data da entrada prevista deve manter o dia dos horários reais já registrados.',ENTRADA_OBRIGATORIA:'O token de entrada precisa ser usado antes de gerar a saída.',TOKEN_INDISPONIVEL:'Não é possível gerar token para este horário ou situação.',PC05_INDISPONIVEL:'Tokens indisponíveis. Atualize a consulta.',AUTORIZACAO_TABLET_INVALIDA:'Autorização do tablet indisponível ou já revogada.'});
  Object.assign(errors,{HORARIOS_PENDENTES_APROVACAO:'Aguarde a aprovação ou recusa dos horários pela supervisão.',CONTRATACAO_LIBERADA_BLOQUEADA:'Esta contratação já foi liberada. Horários, valor e cancelamento estão bloqueados.',SOLICITACAO_INDISPONIVEL:'A solicitação já foi decidida ou não está mais disponível. Atualize a consulta.',SOMENTE_SUPERVISAO:'Acesso restrito à supervisão autorizada.',SOMENTE_ADM:'Somente admin pode executar esta ação.'});
  Object.assign(errors,{EXCLUSAO_JA_SOLICITADA:'Já existe uma solicitação de exclusão pendente para esta contratação. Atualize a consulta.',CONFIRMACAO_EXCLUSAO_OBRIGATORIA:'Confirme a exclusão da contratação e dos registros financeiros vinculados.',ADMIN_EXCLUI_DIRETAMENTE:'Seu acesso permite excluir diretamente após informar o motivo e confirmar.',COORDENADOR_EXCLUI_DIRETAMENTE:'Seu acesso permite excluir diretamente após informar o motivo e confirmar.',CONTRATACAO_INDISPONIVEL:'Contratação excluída ou indisponível para seu acesso. Atualize a consulta.'});
  Object.assign(errors,{
@@ -259,7 +273,7 @@
   function inputFor(key,title,type){const label=make('label',title),input=make(type==='select'?'select':'input');input.dataset.pc04Filter=key;input.name=key;input.setAttribute('aria-label','Filtrar por '+title);
    if(type==='select'){
     const choices=[['','Todas as situações'],...availableStatuses()];
-    if(canRelease)choices.splice(1,0,['PRONTAS_PARA_LIBERAR','Prontas para liberar']);
+    if(canRelease)choices.splice(1,0,['PRONTAS_PARA_LIBERAR',catalog?.supervisaoGlobal?'Prontas para liberar em todos os depósitos':'Prontas para liberar']);
     for(const [value,text]of choices)input.append(new Option(text,value));
    }
    else{input.type=type;input.maxLength=key==='numero'?16:key==='valor'?19:150;if(type==='text')input.placeholder=key==='prestador'?'Buscar prestador':key==='numero'?'Número da contratação':key==='valor'?'Ex.: 100,00':'Parte do nome';if(key==='numero')input.inputMode='numeric';if(key==='valor')input.inputMode='decimal';if(type==='date'){input.min='2000-01-01';input.max='9998-12-31';}}
@@ -270,7 +284,13 @@
   const apply=make('div');apply.className='pc04-apply';apply.append(button('Aplicar filtros',()=>applyFilters()),button('Limpar filtros',()=>applyFilters(true)));advanced.append(fields,apply);advanced.open=advancedFiltersOpen;advanced.addEventListener('toggle',()=>{if(advanced.isConnected){advancedFiltersOpen=advanced.open;const clear=primary.querySelector('.pc04-clear');if(clear)clear.hidden=advanced.open;}});wrap.append(primary,advanced);return wrap;
  }
  function creation(){
-  const block=form('Nova contratação'),f=block.form,deposito=field(f,'depositoId','Depósito','select'),search=field(f,'prestadorBusca','Prestador','search'),type=field(f,'tipoServicoId','Tipo de atividade','select'),manager=field(f,'gestorId','Gestor responsável','select');
+  const block=form('Nova contratação'),f=block.form,deposito=field(f,'depositoId','Depósito','select');
+  const hasContext=Array.isArray(catalog.clientes);
+  const clientes=hasContext&&catalog.clientesMultiplos===true?customerPicker(f):null;
+  if(clientes)deposito.parentElement.classList.add('pc04-create-deposito');
+  const cliente=hasContext&&!clientes?field(f,'clienteId','Cliente','select',false):null;
+  cliente?.setAttribute('aria-label','Cliente');
+  const search=field(f,'prestadorBusca','Prestador','search'),type=field(f,'tipoServicoId','Tipo de atividade','select'),manager=field(f,'gestorId','Gestor responsável','select');
   const provider=make('input');provider.type='hidden';provider.id='pc04_prestadorId';provider.name='prestadorId';f.append(provider);
   const label=search.parentElement,wrap=make('div'),list=make('div');wrap.className='pc04-provider';label.className='pc04-provider-field';label.htmlFor=search.id;search.remove();label.append(wrap);wrap.append(icon('search'),search,list);
   search.placeholder='Pesquisar por nome ou CPF';search.autocomplete='off';search.setAttribute('role','combobox');search.setAttribute('aria-autocomplete','list');search.setAttribute('aria-expanded','false');search.setAttribute('aria-controls','pc04ProviderOptions');
@@ -278,20 +298,70 @@
   const hide=()=>{list.hidden=true;search.setAttribute('aria-expanded','false');search.removeAttribute('aria-activedescendant');active=-1;};
   const select=p=>{provider.value=String(p.PrestadorId);search.value=p.Nome;search.setCustomValidity('');hide();search.focus();};
   const highlight=()=>{const opts=list.querySelectorAll('[role=option]');opts.forEach((o,i)=>o.setAttribute('aria-selected',String(i===active)));if(opts[active]){search.setAttribute('aria-activedescendant',opts[active].id);opts[active].scrollIntoView({block:'nearest'});}else search.removeAttribute('aria-activedescendant');};
-  options(deposito,catalog.depositos,'DepositoId','Nome');options(type,catalog.tipos,'TipoServicoId','Nome');
+  options(deposito,hasContext?catalog.depositos.map(row=>({...row,Nome:[row.Nome,row.CentroCusto].filter(Boolean).join(' · ')})):catalog.depositos,'DepositoId','Nome');
+  options(type,catalog.tipos,'TipoServicoId','Nome');
   const update=()=>{const term=search.value.trim().toLocaleLowerCase('pt-BR'),digits=term.replace(/\D/g,'');matches=catalog.prestadores.filter(p=>String(p.DepositoId)===deposito.value&&(!term||p.Nome.toLocaleLowerCase('pt-BR').includes(term)||(digits&&String(p.CPF).replace(/\D/g,'').includes(digits))));list.replaceChildren();active=-1;search.removeAttribute('aria-activedescendant');for(const [i,p]of matches.entries()){const option=button('',()=>select(p));option.id='pc04ProviderOption'+i;option.tabIndex=-1;option.setAttribute('role','option');option.setAttribute('aria-selected','false');option.append(make('span',p.Nome),make('small',p.CPF));option.addEventListener('pointerdown',e=>e.preventDefault());list.append(option);}if(!matches.length)list.append(make('p','Nenhum prestador encontrado.'));list.hidden=false;search.setAttribute('aria-expanded','true');};
   search.addEventListener('input',()=>{provider.value='';search.setCustomValidity('Selecione um prestador da lista.');update();});search.addEventListener('focus',update);search.addEventListener('blur',hide);
   search.addEventListener('keydown',e=>{if(e.key==='Escape'&&!list.hidden){e.preventDefault();e.stopPropagation();hide();}else if(['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();if(list.hidden)update();active=matches.length?(active<0?(e.key==='ArrowDown'?0:matches.length-1):(active+(e.key==='ArrowDown'?1:-1)+matches.length)%matches.length):-1;highlight();}else if(e.key==='Enter'&&!list.hidden){e.preventDefault();if(matches[active])select(matches[active]);}else if(e.key==='Tab')hide();});
-  const managers=()=>{const allowed=(catalog.gestores||[]).filter(g=>String(g.DepositoId)===deposito.value);options(manager,allowed,'UsuarioId','Nome');const gestor=account&&!['ADMIN','COORDENADOR'].some(role=>account.perfil===role||account.funcoes?.includes(role))&&(account.perfil==='GESTOR'||account.funcoes?.includes('GESTOR'));manager.dataset.unavailable=String(!!gestor);manager.disabled=!!gestor;if(gestor&&allowed.some(g=>String(g.UsuarioId)===String(account.id)))manager.value=String(account.id);};deposito.addEventListener('change',()=>{search.value='';provider.value='';search.setCustomValidity('Selecione um prestador da lista.');hide();managers();});if(catalog.depositos.length)deposito.value=String(catalog.depositos[0].DepositoId);managers();
+  const managers=()=>{const allowed=(catalog.gestores||[]).filter(g=>String(g.DepositoId)===deposito.value);options(manager,allowed,'UsuarioId','Nome');const gestor=account&&!['ADMIN','COORDENADOR'].some(role=>account.perfil===role||account.funcoes?.includes(role))&&(account.perfil==='GESTOR'||account.funcoes?.includes('GESTOR'));manager.dataset.unavailable=String(!!gestor);manager.disabled=!!gestor;if(gestor&&allowed.some(g=>String(g.UsuarioId)===String(account.id)))manager.value=String(account.id);};
+  const updateClients=()=>{
+   if(!hasContext)return;
+   const available=catalog.clientes.filter(row=>String(row.DepositoId)===deposito.value);
+   const emptyLabel=deposito.value?'Nenhum cliente vinculado':'Selecione o depósito';
+   if(clientes){clientes.update(available,emptyLabel);return;}
+   options(cliente,available,'ClienteId','Nome');
+   cliente.options[0].textContent=available.length?'Selecione (opcional)':emptyLabel;
+   cliente.disabled=!available.length;
+   cliente.dataset.unavailable=String(cliente.disabled);
+  };
+  deposito.addEventListener('change',()=>{search.value='';provider.value='';search.setCustomValidity('Selecione um prestador da lista.');hide();managers();updateClients();});
+  if(catalog.depositos.length)deposito.value=String(catalog.depositos[0].DepositoId);
+  managers();updateClients();
   const entry=field(f,'inicioPrevisto','Entrada prevista','datetime-local'),exit=field(f,'fimPrevisto','Saída prevista','datetime-local');
   plannedPeriod(entry,exit);
   const amount=field(f,'valor','Valor combinado (R$)');amount.inputMode='decimal';amount.maxLength=19;
+  const observacao=hasContext?field(f,'observacao','Observação','textarea',false):null;
+  if(observacao){
+   manager.parentElement.after(amount.parentElement);
+   observacao.parentElement.className='pc04-create-observacao';
+   observacao.rows=3;
+   observacao.placeholder='Motivo da contratação (opcional)';
+  }
   comparison(f,amount,()=>({depositoId:deposito.value,tipoServicoId:type.value,dataServico:f.elements.inicioPrevisto.value.slice(0,10)}),[deposito,type,f.elements.inicioPrevisto]);
   const retroactive=retroactiveFields(f,entry.dateInput);
   const feedback=make('p');feedback.id='pc04CreateMessage';feedback.role='status';feedback.setAttribute('aria-live','polite');
   const submit=button('Criar contratação');submit.type='submit';const actions=make('div');actions.className='pc04-create-actions';actions.append(button('Cancelar',()=>closeDialog()),submit);f.append(feedback,actions);
-  f.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;const reason=retroactive();if(!reason)return;let value;try{value=money(amount.value);}catch(err){feedback.textContent=message.textContent=err.message;return;}feedback.textContent='Verificando autorização...';await write('/api/pc04/contratacoes',{depositoId:deposito.value,prestadorId:provider.value,tipoServicoId:type.value,gestorId:manager.value,inicioPrevisto:f.elements.inicioPrevisto.value,fimPrevisto:f.elements.fimPrevisto.value,valor:value,...reason},'Contratação criada.');feedback.textContent=message.textContent;});
+  f.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;const reason=retroactive();if(!reason)return;let value;try{value=money(amount.value);}catch(err){feedback.textContent=message.textContent=err.message;return;}
+   const note=observacao?.value.trim(),selected=clientes?.values();
+   const selection=selected?.length?{clienteIds:selected}:cliente?.value?{clienteId:cliente.value}:{};
+   feedback.textContent='Verificando autorização...';await write('/api/pc04/contratacoes',{depositoId:deposito.value,prestadorId:provider.value,tipoServicoId:type.value,gestorId:manager.value,inicioPrevisto:f.elements.inicioPrevisto.value,fimPrevisto:f.elements.fimPrevisto.value,valor:value,...selection,...(note?{observacao:note}:{}),...reason},'Contratação criada.');feedback.textContent=message.textContent;});
   return block.section;
+ }
+ function customerPicker(form){
+  const fieldset=make('fieldset');fieldset.className='pc04-client-picker';
+  const picker=make('details'),summary=make('summary'),options=make('div'),empty=make('p');
+  options.className='pc04-client-options';empty.className='pc04-client-empty';
+  picker.append(summary,options);fieldset.append(make('legend','Clientes'),picker,empty);form.append(fieldset);
+  const values=()=>[...options.querySelectorAll('input:checked')].map(input=>input.value);
+  const refreshSummary=()=>{
+   const count=values().length;
+   summary.textContent=count?`${count} ${count===1?'cliente selecionado':'clientes selecionados'}`:'Selecione os clientes (opcional)';
+  };
+  options.addEventListener('change',refreshSummary);
+  form.addEventListener('pointerdown',event=>{if(!fieldset.contains(event.target))picker.open=false;});
+  picker.addEventListener('focusout',event=>{if(event.relatedTarget&&!picker.contains(event.relatedTarget))picker.open=false;});
+  picker.addEventListener('keydown',event=>{
+   if(event.key==='Escape'&&picker.open){event.preventDefault();event.stopPropagation();picker.open=false;summary.focus();}
+  });
+  return {values,update(available,emptyLabel){
+   picker.open=false;picker.hidden=!available.length;empty.hidden=!!available.length;empty.textContent=emptyLabel;
+   options.replaceChildren();
+   for(const cliente of available){
+    const label=make('label'),input=make('input');input.type='checkbox';input.value=String(cliente.ClienteId);
+    label.append(input,make('span',cliente.Nome));options.append(label);
+   }
+   refreshSummary();
+  }};
  }
  const filterColumns=[['numero','Número','text'],['prestador','Prestador','text'],['depositoId','Depósito','select'],['centroCusto','Centro de Custo','text'],['gestor','Gestor responsável','text'],['dataServico','Data do serviço','period'],['valor','Valor (R$)','text'],['situacao','Situação','select']];
  const draftFilters=()=>Object.fromEntries(Object.entries(filterDraft).map(([key,value])=>[key,value.trim()]).filter(([,value])=>value));
@@ -341,17 +411,41 @@
   releaseSelection.clear();
   updateReleaseSelection();
  }
- const releaseEligible=row=>row.Status==='ABERTA'&&row.EntradaReal&&row.SaidaReal&&!row.HorarioPendenteId&&!row.PagoEmUtc&&Number(row.LiberacaoBloqueada||0)===0;
+ const awaitingReleaseTime=row=>row.PrazoMinimoCumprido!==undefined&&Number(row.PrazoMinimoCumprido)===0;
+ const releaseEligible=(row,permissions)=>row.Status==='ABERTA'&&row.EntradaReal&&row.SaidaReal&&!row.HorarioPendenteId&&!row.PagoEmUtc&&Number(row.LiberacaoBloqueada||0)===0&&(permissions?.podeLiberarAntesDoPrazo===true||!awaitingReleaseTime(row));
+ const releaseDate=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'});
+ function earlyReleaseSection(data){
+  const current=data.liberacaoAntecipada;
+  const section=make('section');section.className='pc04-card';
+  section.append(make('h3','Liberação antecipada'));
+  if(current?.Status==='PENDENTE'){
+   section.append(make('p','Aguardando análise de Diretor ou Admin.'),make('p',current.Motivo));
+   if(data.podeDecidirAntecipacao){
+    const action='liberacao-antecipada/'+encodeURIComponent(current.SolicitacaoId)+'/decidir';
+    section.append(button('Aprovar e liberar para pagamento',()=>writeAction(action,{aprovar:true},'Solicitação aprovada e contratação liberada.')),
+     button('Recusar solicitação',()=>writeAction(action,{aprovar:false},'Solicitação de liberação antecipada recusada.')));
+   }
+  }else{
+   if(current?.Status==='NEGADA')section.append(make('p','Solicitação anterior recusada.'));
+   if(data.podeSolicitarAntecipacao){
+    const request=make('form'),reason=field(request,'motivoLiberacao','Justificativa','textarea');reason.maxLength=800;
+    const submit=button('Solicitar liberação antecipada');submit.type='submit';request.append(submit);
+    request.addEventListener('submit',event=>{event.preventDefault();writeAction('solicitar-liberacao-antecipada',{motivo:reason.value.trim()},'Solicitação enviada para Diretor e Admin.');});
+    section.append(request);
+   }
+  }
+  return section.children.length>1?section:null;
+ }
  function releaseCheckbox(row){
   const input=make('input');
-  const eligible=releaseEligible(row);
+  const eligible=releaseEligible(row,catalog);
   const id=String(row.ContratacaoId);
   input.type='checkbox';
   input.dataset.pc04ReleaseSelect=id;
   input.dataset.unavailable=String(!eligible);
   input.disabled=busy||!eligible;
   input.setAttribute('aria-label','Selecionar contratação '+row.Numero+' de '+row.Prestador);
-  if(!eligible)input.title='A liberação exige contratação aberta, entrada e saída registradas e horários sem aprovação pendente.';
+  if(!eligible)input.title=awaitingReleaseTime(row)&&!catalog.podeLiberarAntesDoPrazo?errors.PRAZO_MINIMO_LIBERACAO:'A liberação exige contratação aberta, entrada e saída registradas e horários sem aprovação pendente.';
   input.addEventListener('change',()=>{
    if(input.checked)releaseSelection.set(id,row);
    else releaseSelection.delete(id);
@@ -367,7 +461,7 @@
   input.setAttribute('aria-label',input.title);
   input.addEventListener('change',()=>{
    releaseSelection.clear();
-   if(input.checked)for(const row of rows.filter(releaseEligible))releaseSelection.set(String(row.ContratacaoId),row);
+   if(input.checked)for(const row of rows.filter(row=>releaseEligible(row,catalog)))releaseSelection.set(String(row.ContratacaoId),row);
    updateReleaseSelection();
   });
   return input;
@@ -403,7 +497,7 @@
   return wrap;
  }
  function previewRelease(){
-  if(busy||!releaseSelection.size||!catalog?.podeOperar||host?.hidden)return;
+  if(busy||!releaseSelection.size||catalog?.podeLiberar!==true||host?.hidden)return;
   if(JSON.stringify(draftFilters())!==JSON.stringify(filters)){
    message.textContent='Aplique os filtros alterados antes de conferir a liberação.';
    return;
@@ -483,15 +577,15 @@
   for(const title of ['Contratação / prestador','Depósito / responsável','Serviço','Valor (R$)','Situação','Ações']){const th=make('th',title);th.scope='col';head.append(th);}
   const body=t.createTBody();for(const r of rows){const tr=body.insertRow();tr.dataset.contract=r.ContratacaoId;
    if(canRelease){const selection=tr.insertCell();selection.className='pc04-release-select';selection.append(releaseCheckbox(r));}
-   const person=tr.insertCell(),name=button(r.Prestador||'—',()=>open(r.ContratacaoId));name.className='pc04-person';person.append(name,make('small','#'+r.Numero+(r.Tipo?' · '+r.Tipo:'')));const depot=tr.insertCell();depot.append(make('span',r.Deposito||'—'),make('small',(r.CentroCusto||'—')+' · '+(r.GestorResponsavel||'—')));const service=tr.insertCell();service.append(make('span',displayDate(r.DataServico)),make('small',r.InicioPrevisto&&r.FimPrevisto?String(r.InicioPrevisto).slice(11,16)+' – '+String(r.FimPrevisto).slice(11,16):'—'));tr.insertCell().textContent='R$ '+displayMoney(r.Valor);const status=tr.insertCell();status.append(statusBadge(situation(r)));if(r.HorarioPendenteId)status.append(make('small','Horários em aprovação'));const edit=button('',()=>open(r.ContratacaoId));edit.className='pc04-edit';edit.setAttribute('aria-label','Editar');edit.title='Editar contratação '+r.Numero;edit.append(icon('arrow'));const actions=tr.insertCell();actions.append(edit);const pending=exclusionRequests.find(e=>String(e.ContratacaoId)===String(r.ContratacaoId)),ex=button(pending?(canExclude?'Analisar e excluir':'Exclusão solicitada'):canExclude?'Excluir':'Solicitar exclusão',()=>openExclusion(r,pending));ex.className=canExclude?'pc04-exclusion-danger':'pc04-exclusion-request';ex.dataset.unavailable=String(!!pending&&!canExclude);ex.disabled=!!pending&&!canExclude;actions.append(ex);if(pending)status.append(make('small','Solicitação de exclusão pendente'));}
+   const person=tr.insertCell(),name=button(r.Prestador||'—',()=>open(r.ContratacaoId));name.className='pc04-person';person.append(name,make('small','#'+r.Numero+(r.Tipo?' · '+r.Tipo:'')));const depot=tr.insertCell();depot.append(make('span',r.Deposito||'—'),make('small',(r.CentroCusto||'—')+' · '+(r.GestorResponsavel||'—')));const service=tr.insertCell();service.append(make('span',displayDate(r.DataServico)),make('small',r.InicioPrevisto&&r.FimPrevisto?String(r.InicioPrevisto).slice(11,16)+' – '+String(r.FimPrevisto).slice(11,16):'—'));tr.insertCell().textContent='R$ '+displayMoney(r.Valor);const status=tr.insertCell();status.append(statusBadge(situation(r)));if(r.HorarioPendenteId)status.append(make('small','Horários em aprovação'));const edit=button('',()=>open(r.ContratacaoId));edit.className='pc04-edit';const inScope=r.NoEscopoOperacional===undefined||Number(r.NoEscopoOperacional)===1;edit.setAttribute('aria-label',inScope?'Editar':'Abrir contratação');edit.title=(inScope?'Editar contratação ':'Abrir contratação ')+r.Numero;edit.append(icon('arrow'));const actions=tr.insertCell();actions.append(edit);const pending=exclusionRequests.find(e=>String(e.ContratacaoId)===String(r.ContratacaoId)),ex=button(pending?(canExclude?'Analisar e excluir':'Exclusão solicitada'):canExclude?'Excluir':'Solicitar exclusão',()=>openExclusion(r,pending));ex.className=canExclude?'pc04-exclusion-danger':'pc04-exclusion-request';ex.dataset.unavailable=String(!!pending&&!canExclude);ex.disabled=!!pending&&!canExclude;if(inScope)actions.append(ex);if(pending)status.append(make('small','Solicitação de exclusão pendente'));}
   if(!rows.length){const cell=body.insertRow().insertCell();cell.colSpan=head.cells.length;cell.className='pc04-empty';cell.textContent=Object.keys(filters).length?'Nenhuma contratação encontrada para os filtros informados.':'Nenhuma contratação neste acesso.';}
   wrap.append(t);tableSizeObserver.observe(t);return wrap;
  }
  async function list(revision){
   clearReleaseSelection();
   const query=new URLSearchParams(filters);if(pageCursor)query.set('antes',pageCursor);const data=await api('/api/pc04/contratacoes'+(query.size?'?'+query:''));const exclusions=await api('/api/pc04/exclusoes-pendentes');if(revision!==epoch)return;exclusionRequests=exclusions.registros||[];canExclude=exclusions.podeExcluir===true;canRejectExclusion=exclusions.podeRecusar===true;let queue=null;if(catalog.podeAprovarHorarios===true)queue=await api('/api/pc04/horarios-pendentes');if(revision!==epoch)return;content.replaceChildren();const intro=make('p','Consulte os serviços e acompanhe cada contratação.');intro.className='pc04-intro';content.append(intro);if(canExclude&&exclusionRequests.length)content.append(exclusionQueue());if(queue?.registros?.length)content.append(approvalQueue(queue.registros));if(!catalog.podeOperar)content.append(make('p','Consulta financeira: somente contratações liberadas.'));
-  const canRelease=catalog.podeOperar===true&&data.podeOperar!==false;
-  const toolbar=make('div');toolbar.className='pc04-toolbar';const actions=make('div');actions.className='pc04-filter-actions';actions.append(exportMenu());if(canRelease){const release=button('',previewRelease);release.id='pc04ReleaseSelected';actions.append(release);}if(catalog.podeOperar){const create=button('Nova contratação',createDialog);create.prepend(icon('plus'));create.className='pc04-primary';actions.append(create);}toolbar.append(make('p','Serviços contratados, do agendamento à liberação.'),actions);content.append(toolbar);
+  const canRelease=catalog.podeLiberar===true&&data.podeLiberar===true;
+  const toolbar=make('div');toolbar.className='pc04-toolbar';const actions=make('div');actions.className='pc04-filter-actions';if(!catalog.supervisaoGlobal||filters.situacao!=='PRONTAS_PARA_LIBERAR')actions.append(exportMenu());if(canRelease){const release=button('',previewRelease);release.id='pc04ReleaseSelected';actions.append(release);}if(catalog.podeOperar){const create=button('Nova contratação',createDialog);create.prepend(icon('plus'));create.className='pc04-primary';actions.append(create);}toolbar.append(make('p','Serviços contratados, do agendamento à liberação.'),actions);content.append(toolbar);
   const rows=data.registros||[],counts=make('div');counts.className='pc04-page-counts';for(const [key,,label]of availableStatuses()){const count=button('',()=>{filterDraft.situacao=filters.situacao===key?'':key;applyFilters();});count.setAttribute('aria-pressed',String(filters.situacao===key));const dot=make('span');dot.className='pc04-dot '+key.toLowerCase();count.append(dot,make('b',rows.filter(r=>situation(r)===key).length),document.createTextNode(label));counts.append(count);}const note=make('span',rows.length+' contratações nesta página');note.className='pc04-count-note';counts.append(note);content.append(counts);
   const surface=make('div');surface.className='pc04-list-surface';surface.append(filtersBar(canRelease),table(rows,canRelease));const pages=make('div');pages.className='pc04-pagination';pages.append(make('span',rows.length+' contratações nesta página'));if(pageCursor)pages.append(button('Primeira página',()=>paginate(null)));if(data.proximaPagina)pages.append(button('Próxima página',()=>paginate(String(data.proximaPagina))));const refresh=button('Atualizar consulta',()=>load());refresh.className='pc04-refresh';pages.append(refresh);surface.append(pages);content.append(surface);
   updateReleaseSelection();
@@ -521,7 +615,18 @@
    {const time=form('Horários reais manuais'),f=time.form,entry=field(f,'entradaReal','Entrada real','datetime-local'),exit=field(f,'saidaReal','Saída real','datetime-local'),reason=field(f,'motivoHorario','Motivo dos horários manuais','textarea');entry.value=r.EntradaReal?String(r.EntradaReal).slice(0,16):'';exit.value=r.SaidaReal?String(r.SaidaReal).slice(0,16):'';const save=button('Salvar horários manuais');save.type='submit';f.append(save);if(!released&&!pending)time.section.append(make('p',(data.podeRegistrarHorariosDireto??(data.podeAprovarHorarios===true&&[account?.perfil,...(account?.funcoes||[])].some(role=>['ADMIN','COORDENADOR'].includes(role))))?'Os horários serão registrados diretamente, sem necessidade de aprovação.':'Os horários enviados serão analisados pela supervisão antes de valerem.'));f.addEventListener('submit',e=>{e.preventDefault();if(released||pending)return;writeAction('horarios',{entradaReal:entry.value,saidaReal:exit.value,motivo:reason.value.trim()},result=>result.HorarioSolicitado?'Horários enviados para aprovação da supervisão.':'Horários manuais registrados.');});if(released||pending)disableSection(time.section);detail.append(time.section);}
    const revise=form('Revisão do valor'),rv=field(revise.form,'novoValor','Novo valor (R$)'),rr=field(revise.form,'motivoRevisao','Motivo da revisão','textarea');rv.inputMode='decimal';rv.maxLength=19;rv.value=displayMoney(r.Valor);if(!released)comparison(revise.form,rv,()=>({depositoId:String(r.DepositoId),tipoServicoId:String(r.TipoServicoId),dataServico:r.DataServico,contratacaoId:String(r.ContratacaoId)}));const rb=button('Revisar valor');rb.type='submit';revise.form.append(rb);revise.form.addEventListener('submit',e=>{e.preventDefault();if(released)return;let value;try{value=money(rv.value);}catch(err){message.textContent=err.message;return;}writeAction('revisar',{valor:value,motivo:rr.value.trim()},'Valor revisado.');});if(released)disableSection(revise.section);detail.append(revise.section);
    const cancel=form('Cancelamento da contratação'),cr=field(cancel.form,'motivoCancelamento','Motivo do cancelamento','textarea'),cb=button('Cancelar contratação');cb.type='submit';cb.className='pc04-danger';cancel.form.append(cb);cancel.form.addEventListener('submit',e=>{e.preventDefault();if(released)return;writeAction('cancelar',{motivo:cr.value.trim()},'Contratação cancelada. Histórico preservado.');});if(released)disableSection(cancel.section);detail.append(cancel.section);
-   const confirm=button('Conferir e liberar para pagamento',()=>{if(released||pending)return;writeAction('conferir',{},'Contratação conferida e liberada.');});confirm.dataset.unavailable=String(released||pending||!r.EntradaReal||!r.SaidaReal);confirm.disabled=confirm.dataset.unavailable==='true';detail.append(confirm,make('p',pending?'A liberação aguarda a decisão da supervisão sobre os horários.':'Após conferir e liberar, horários, valor e cancelamento ficam bloqueados.'));
+  }
+  if(data.podeLiberar===true&&r.Status!=='CANCELADA'){
+   const waiting=awaitingReleaseTime(r);
+   const deciding=waiting&&data.podeDecidirAntecipacao===true&&data.liberacaoAntecipada?.Status==='PENDENTE';
+   if(!deciding){
+    const confirm=button('Conferir e liberar para pagamento',()=>{if(!releaseEligible(r,data)||pending)return;writeAction('conferir',{},'Contratação conferida e liberada.');});
+    confirm.dataset.unavailable=String(released||pending||!releaseEligible(r,data));confirm.disabled=confirm.dataset.unavailable==='true';
+    const deadline=new Date(r.LiberacaoDisponivelEmUtc);
+    const note=r.LiberacaoDisponivelEmUtc&&!Number.isNaN(deadline.getTime())?`Liberação normal a partir de ${releaseDate.format(deadline)} (horário de Brasília).`:errors.PRAZO_MINIMO_LIBERACAO;
+    detail.append(confirm,make('p',pending?'A liberação aguarda a decisão da supervisão sobre os horários.':waiting&&!released&&!data.podeLiberarAntesDoPrazo?note:'Após conferir e liberar, horários, valor e cancelamento ficam bloqueados.'));
+   }
+   if(waiting&&!released&&!pending&&r.EntradaReal&&r.SaidaReal){const exception=earlyReleaseSection(data);if(exception)detail.append(exception);}
   }
   if(data.podeOperar===true&&r.Status==='ABERTA'&&!released&&!pending)detail.append(depotChangeSection(r));
   detail.append(historySection(data.eventos||[]));dialog.dataset.mode='detail';dialogTabs.hidden=false;organizeDetail(r,data);

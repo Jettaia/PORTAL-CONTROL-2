@@ -60,5 +60,7 @@
  $('pc01PasswordCancel').onclick=()=>{if(!busy)clear();};
  window.addEventListener('jetta:account-edit-cleared',()=>{if(!busy)clear();});
  document.getElementById('mainNav')?.addEventListener('click',e=>{if(e.target.closest('[data-page]')&&!busy)clear();});
- window.addEventListener('jetta:auth',e=>{epoch++;account=e.detail;eligible=[];list.replaceChildren();status.textContent='';reload.disabled=false;directory.hidden=!coordinator();const admin=account?.perfil==='ADMIN';(admin?$('pc01AccountEditor'):$('pc01SelfPasswordHost')).append(panel);panel.classList.toggle('panel',!admin);clear();});
+ function onAuth(user){epoch++;account=user;eligible=[];list.replaceChildren();status.textContent='';reload.disabled=false;directory.hidden=!coordinator();const admin=account?.perfil==='ADMIN';(admin?$('pc01AccountEditor'):$('pc01SelfPasswordHost')).append(panel);panel.classList.toggle('panel',!admin);clear();if(!$('usersPage').hidden)loadTargets();}
+ window.addEventListener('jetta:auth',e=>onAuth(e.detail));
+ if(window.jettaAccount)onAuth(window.jettaAccount);
 })();

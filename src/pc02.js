@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import {withDb,intLiteral as n,nvarcharLiteral as s} from './auth-db.js';
-import {assertAdminDb,assertCoordinatorDb} from './pc01.js';
-import {roleSql} from './access-policy.js';
+import {assertAdminDb,assertLocalSupervisorDb} from './pc01.js';
+import {localSupervisorSql} from './access-policy.js';
 import {assertMfa} from './b4.js';
 import {PlanningError} from './b3.js';
 const fail=(message,status=400)=>{throw new PlanningError(message,status);};
@@ -31,7 +31,7 @@ export function normalizeCatalog(kind,body,editing=false){
 export async function read(cfg,actor,kind){
  const d=definitions[kind];if(!d)fail('CADASTRO_INVALIDO',404);
  return withDb(cfg,async db=>{
-  const uid=n(actor),user=(await db.query(`SELECT u.Perfil,CASE WHEN EXISTS(SELECT 1 FROM Seguranca.UsuarioRaiz r WHERE r.UsuarioId=u.UsuarioId) AND u.Perfil='ADMIN' THEN 1 ELSE 0 END Adm,CASE WHEN ${roleSql(uid,'COORDENADOR')} THEN 1 ELSE 0 END Coordenador FROM Seguranca.Usuario u WHERE u.UsuarioId=${uid} AND u.Ativo=1`))[0];
+  const uid=n(actor),user=(await db.query(`SELECT u.Perfil,CASE WHEN EXISTS(SELECT 1 FROM Seguranca.UsuarioRaiz r WHERE r.UsuarioId=u.UsuarioId) AND u.Perfil='ADMIN' THEN 1 ELSE 0 END Adm,CASE WHEN ${localSupervisorSql(uid)} THEN 1 ELSE 0 END Coordenador FROM Seguranca.Usuario u WHERE u.UsuarioId=${uid} AND u.Ativo=1`))[0];
   if(!user)fail('SESSAO_INVALIDA',401);
   const admin=active(user.Adm),scope=kind==='depositos'&&!admin?` WHERE EXISTS(SELECT 1 FROM Seguranca.UsuarioDeposito ud WHERE ud.UsuarioId=${uid} AND ud.DepositoId=Cadastro.Deposito.DepositoId AND ud.RevogadoEmUtc IS NULL)`:'';
   return {pc02:true,podeEditar:admin||active(user.Coordenador),registros:await db.query(`SELECT ${d.cols} FROM ${d.table}${scope} ORDER BY Nome,${d.pk}`)};
@@ -45,7 +45,7 @@ export async function save(cfg,actor,token,kind,body,id){
    const lock=(await db.query(`DECLARE @r int;EXEC @r=sys.sp_getapplock @Resource='JettaControl.PC02.${kind}',@LockMode='Exclusive',@LockOwner='Transaction',@LockTimeout=5000;SELECT @r R;`))[0];
    if(!lock||Number(lock.R)<0)fail('OPERACAO_OCUPADA',409);
    let admin=true;
-   try{await assertAdminDb(db,actor);}catch(e){if(e.message!=='SOMENTE_ADM')throw e;admin=false;await assertCoordinatorDb(db,actor);}
+   try{await assertAdminDb(db,actor);}catch(e){if(e.message!=='SOMENTE_ADM')throw e;admin=false;await assertLocalSupervisorDb(db,actor);}
    await assertMfa(db,actor,token,cfg);
    const scope=depot&&!admin?` AND EXISTS(SELECT 1 FROM Seguranca.UsuarioDeposito ud WHERE ud.UsuarioId=${uid} AND ud.DepositoId=Cadastro.Deposito.DepositoId AND ud.RevogadoEmUtc IS NULL)`:'';
    const row=target?(await db.query(`SELECT ${d.cols} FROM ${d.table} WITH(UPDLOCK,HOLDLOCK) WHERE ${d.pk}=${target}${scope}`))[0]:null;

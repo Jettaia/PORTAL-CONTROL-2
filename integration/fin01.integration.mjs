@@ -1,3 +1,4 @@
+import {ageReleaseFixture} from './contract-release-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -32,7 +33,8 @@ test('FIN01: fila HTTP autenticada, escopo, liberação, filtros e paginação S
   const change=async(c,action,body,cookie=admin)=>(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/${action}`,cookie,{versao:Number(c.Versao),...body})).data.resultado;
   let a=await create(1,'2026-11-01'),b=await create(2,'2026-11-02'),open=await create(1,'2026-11-03');
   a=await change(a,'horarios',{entradaReal:a.DataServico+'T08:00',saidaReal:a.DataServico+'T10:00',motivo:'Horários reais'});
-  a=await change(a,'conferir',{},actors.gestorA.cookie);
+  await ageReleaseFixture(db,a.ContratacaoId,b.ContratacaoId);
+  a=await change(a,'conferir',{});
   b=await change(b,'horarios',{entradaReal:b.DataServico+'T08:00',saidaReal:b.DataServico+'T10:00',motivo:'Horários reais'});b=await change(b,'conferir',{});
   for(const cookie of [admin,actors.financeiro.cookie]){const r=await queue(cookie);assert.equal(r.registros.length,2);assert.equal(r.registros[0].Situacao,'AGUARDANDO_PAGAMENTO');assert.equal(r.registros[0].ValorLiberado,'175.25');assert.deepEqual((await queue(cookie)).registros,r.registros);}
   const detail='/api/financeiro/contratacoes/';

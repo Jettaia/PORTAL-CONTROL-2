@@ -2,10 +2,10 @@
  const $=id=>document.getElementById(id),panel=$('pc01Panel'),form=$('pc01Form');
  if(!panel||!form)return;
  let epoch=0,editing=null,users=[],busy=false,enabled=false,passwordBusy=false,approving=null,branchCatalog=[],situation='';
- const roleNames={ADMIN:'ADM',COORDENADOR:'Coordenador',GESTOR:'Gestor',FINANCEIRO:'Financeiro'};
+ const roleNames={ADMIN:'ADM',DIRETOR:'Diretor',COORDENADOR:'Coordenador',GESTOR:'Gestor',FINANCEIRO:'Financeiro'};
  panel.classList.add('pc01-table-layout');panel.querySelector('.panel-title')?.remove();
  const toolbar=document.createElement('div');toolbar.className='pc01-toolbar';toolbar.innerHTML='<button id="pc01RequestsOpen" type="button">Solicitações <span id="pc01RequestsCount">0</span></button><div><button id="pc01New" type="button">＋ Novo usuário</button></div>';panel.prepend(toolbar);toolbar.lastElementChild.prepend($('pc01Reload'));$('pc01Reload').textContent='Atualizar';
- const surface=document.createElement('div');surface.className='pc01-surface';surface.innerHTML='<div class="pc01-tools"><div id="pc01StatusFilters" class="pc01-status-tabs" role="group" aria-label="Filtrar situação"></div><div class="pc01-filters"><select id="pc01RoleFilter" aria-label="Filtrar função"><option value="">Todas as funções</option><option value="ADMIN">ADM</option><option value="COORDENADOR">Coordenador</option><option value="GESTOR">Gestor</option><option value="FINANCEIRO">Financeiro</option></select><input id="pc01Search" type="search" aria-label="Buscar usuário" placeholder="Nome ou e-mail…" autocomplete="off"></div></div>';surface.append($('pc01Users'));panel.append(surface);
+ const surface=document.createElement('div');surface.className='pc01-surface';surface.innerHTML='<div class="pc01-tools"><div id="pc01StatusFilters" class="pc01-status-tabs" role="group" aria-label="Filtrar situação"></div><div class="pc01-filters"><select id="pc01RoleFilter" aria-label="Filtrar função"><option value="">Todas as funções</option><option value="ADMIN">ADM</option><option value="DIRETOR">Diretor</option><option value="COORDENADOR">Coordenador</option><option value="GESTOR">Gestor</option><option value="FINANCEIRO">Financeiro</option></select><input id="pc01Search" type="search" aria-label="Buscar usuário" placeholder="Nome ou e-mail…" autocomplete="off"></div></div>';surface.append($('pc01Users'));panel.append(surface);
  function createDialog(id,title,body,closeId){const d=document.createElement('dialog');d.id=id;d.className='pc01-dialog';const head=document.createElement('div');head.className='pc01-dialog-head';const close=document.createElement('button');close.id=closeId;close.type='button';close.textContent='×';close.setAttribute('aria-label','Fechar');head.append(title,close);d.setAttribute('aria-labelledby',title.id);d.append(head,body);panel.append(d);return d;}
  const accountDialog=createDialog('pc01AccountDialog',$('pc01Title'),$('pc01AccountEditor'),'pc01AccountClose');
  const requestsDialog=createDialog('pc01RequestsDialog',$('pc01RequestsTitle'),$('pc01RequestsSection'),'pc01RequestsClose');
@@ -80,9 +80,12 @@
  new MutationObserver(()=>{if($('usersPage').hidden){epoch++;busy=false;clear();restoreControls();}}).observe($('usersPage'),{attributes:true,attributeFilter:['hidden']});
  window.addEventListener('jetta:b24c',e=>{if(enabled&&e.detail==='usuarios'&&!busy&&!passwordBusy){clear();load();}});
  window.addEventListener('jetta:password-busy',e=>{passwordBusy=e.detail;});
- window.addEventListener('jetta:auth',e=>{epoch++;busy=false;const account=e.detail;enabled=!!account?.pc01&&account.perfil==='ADMIN';panel.hidden=!enabled;$('pc01Legacy').hidden=!!account?.pc01;clear();users=[];branchCatalog=[];situation='';$('pc01Search').value='';$('pc01RoleFilter').value='';$('pc01StatusFilters').replaceChildren();$('pc01RequestsCount').textContent='0';$('pc01Users').replaceChildren();$('pc01Requests').replaceChildren();$('pc01RequestsMsg').textContent='';$('pc01Branches').replaceChildren();$('pc01Msg').textContent='';restoreControls();
+ function onAuth(account){epoch++;busy=false;enabled=!!account?.pc01&&account.perfil==='ADMIN';panel.hidden=!enabled;$('pc01Legacy').hidden=!!account?.pc01;clear();users=[];branchCatalog=[];situation='';$('pc01Search').value='';$('pc01RoleFilter').value='';$('pc01StatusFilters').replaceChildren();$('pc01RequestsCount').textContent='0';$('pc01Users').replaceChildren();$('pc01Requests').replaceChildren();$('pc01RequestsMsg').textContent='';$('pc01Branches').replaceChildren();$('pc01Msg').textContent='';restoreControls();
   const buttons=document.querySelectorAll('[data-page]:not([data-finance-menu] [data-page])');
-  if(!account?.pc01)for(const button of buttons)button.hidden=button.dataset.page==='tablets'&&!(account?.pc05&&[account?.perfil,...(account?.funcoes||[])].some(r=>['ADMIN','COORDENADOR','GESTOR'].includes(r)));
-  if(account?.pc01){for(const button of buttons){const page=button.dataset.page,admin=account.perfil==='ADMIN';button.hidden=page==='tablets'?!(account.pc05&&[account.perfil,...(account.funcoes||[])].some(r=>['ADMIN','COORDENADOR','GESTOR'].includes(r))):['perfis','diagnostico'].includes(page)?!admin:false;}}
- });
+  if(!account?.pc01)for(const button of buttons)button.hidden=button.dataset.page==='tablets'&&!(account?.pc05&&[account?.perfil,...(account?.funcoes||[])].some(r=>['ADMIN','DIRETOR','COORDENADOR','GESTOR'].includes(r)));
+  if(account?.pc01){for(const button of buttons){const page=button.dataset.page,admin=account.perfil==='ADMIN';button.hidden=page==='tablets'?!(account.pc05&&[account.perfil,...(account.funcoes||[])].some(r=>['ADMIN','DIRETOR','COORDENADOR','GESTOR'].includes(r))):['perfis','diagnostico'].includes(page)?!admin:false;}}
+  if(enabled&&!$('usersPage').hidden)load();
+ }
+ window.addEventListener('jetta:auth',e=>onAuth(e.detail));
+ if(window.jettaAccount)onAuth(window.jettaAccount);
 })();
