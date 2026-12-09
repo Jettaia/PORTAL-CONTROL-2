@@ -219,6 +219,10 @@ async function branchAllowed(db,actor,branch){return (await db.query(`SELECT 1 V
 export async function create(cfg,actor,token,body){const v=creationInput(body),{clienteIds,observacao}=creationContext(body);
  const hasContext=clienteIds.length>0||observacao!==null;
  if((hasContext&&!cfg.contratacaoContexto)||(clienteIds.length>1&&!cfg.contratacaoClientesMultiplos))fail('CONTEXTO_CONTRATACAO_INDISPONIVEL',409);
+ if(cfg.contratacaoContexto){
+  if(!clienteIds.length)fail('CLIENTE_OBRIGATORIO');
+  if(observacao===null)fail('MOTIVO_CONTRATACAO_OBRIGATORIO');
+ }
  return transaction(cfg,actor,token,true,async(db,user)=>{
  if(!user.admin&&!user.coordinator&&v.gestorId!==identifier(actor))fail('GESTOR_RESPONSAVEL_FIXO',403);
  const motivo=retroactiveReason(user,v.dataServico,body.motivo);

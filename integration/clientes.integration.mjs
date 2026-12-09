@@ -125,6 +125,18 @@ test('clientes: cadastro e vínculos independentes através da API e do SQL', {
     const contract = {depositoId:a,gestorId:String(actor.UsuarioId),prestadorId:String(provider.PrestadorId),tipoServicoId:String(type.TipoServicoId),inicioPrevisto:`${day}T08:00`,fimPrevisto:`${day}T17:00`,valor:'125.00'};
     const createContract = value => call(contractUrl, {cookie:manager,body:{...contract,...value}});
     const observation = '  Reforço na expedição\nSolicitação do cliente.  ';
+    for (const [input, code] of [
+      [{observacao:observation}, 'CLIENTE_OBRIGATORIO'],
+      [{clienteIds:[],observacao:observation}, 'CLIENTE_OBRIGATORIO'],
+      [{clienteId:id}, 'MOTIVO_CONTRATACAO_OBRIGATORIO'],
+      [{clienteId:id,observacao:''}, 'MOTIVO_CONTRATACAO_OBRIGATORIO'],
+      [{clienteId:id,observacao:'  \n  '}, 'MOTIVO_CONTRATACAO_OBRIGATORIO'],
+    ]) {
+      const rejected = await createContract(input);
+      assert.equal(rejected.status, 400, JSON.stringify(rejected.json));
+      assert.equal(rejected.json.erro, code);
+    }
+    assert.equal(Number((await db.query('SELECT COUNT(*) N FROM Operacao.Contratacao'))[0].N), 0);
     const saved = await createContract({clienteId:id,observacao:observation});
     assert.equal(saved.status, 201, JSON.stringify(saved.json));
     assert.equal(String(saved.json.resultado.ClienteId), id);
@@ -134,15 +146,17 @@ test('clientes: cadastro e vínculos independentes através da API e do SQL', {
     assert.deepEqual(catalog.clientes.map(row => [String(row.ClienteId),String(row.DepositoId)]), [[id,a]]);
     assert.equal((await getContract()).Cliente, 'Horizonte Sul');
     assert.equal((await getContract()).Observacao, observation.trim());
-    assert.equal((await createContract({clienteId:otherClient})).json.erro, 'CLIENTE_SEM_VINCULO_ATIVO');
+    assert.equal((await createContract({clienteId:otherClient,observacao:observation})).json.erro, 'CLIENTE_SEM_VINCULO_ATIVO');
     assert.equal((await link(a,false)).status, 200);
-    assert.equal((await createContract({clienteId:id})).json.erro, 'CLIENTE_SEM_VINCULO_ATIVO');
+    assert.equal((await createContract({clienteId:id,observacao:observation})).json.erro, 'CLIENTE_SEM_VINCULO_ATIVO');
     assert.equal((await getContract()).Cliente, 'Horizonte Sul');
-    assert.equal((await createContract({observacao:'x'.repeat(801)})).json.erro, 'OBSERVACAO_INVALIDA');
+    assert.equal((await createContract({clienteId:id,observacao:'x'.repeat(801)})).json.erro, 'OBSERVACAO_INVALIDA');
     assert.equal(Number((await db.query('SELECT COUNT(*) N FROM Operacao.Contratacao'))[0].N), 1);
     const nextDay = new Date(`${day}T12:00:00Z`);nextDay.setUTCDate(nextDay.getUTCDate()+1);
     const next = nextDay.toISOString().slice(0,10);
+    cfg.contratacaoContexto = false;
     const withoutContext = await createContract({inicioPrevisto:`${next}T08:00`,fimPrevisto:`${next}T17:00`});
+    cfg.contratacaoContexto = true;
     assert.equal(withoutContext.status, 201, JSON.stringify(withoutContext.json));
     const legacyDetails = (await call(`${contractUrl}/${withoutContext.json.resultado.ContratacaoId}`, {cookie:manager})).json.registro;
     assert.equal(legacyDetails.Cliente ?? null, null);
@@ -155,8 +169,8 @@ test('clientes: cadastro e vínculos independentes através da API e do SQL', {
     nextDay.setUTCDate(nextDay.getUTCDate()+1);
     const multiDay=nextDay.toISOString().slice(0,10);
     const multiPeriod={inicioPrevisto:`${multiDay}T08:00`,fimPrevisto:`${multiDay}T17:00`};
-    const mixed = await createContract({...multiPeriod,clienteIds:[id,otherClient]});
-    const multiple = await createContract({...multiPeriod,clienteIds:[id,Number(id),second]});
+    const mixed = await createContract({...multiPeriod,clienteIds:[id,otherClient],observacao:observation});
+    const multiple = await createContract({...multiPeriod,clienteIds:[id,Number(id),second],observacao:observation});
     assert.equal(multiple.status, 201, JSON.stringify(multiple.json));
     assert.equal(mixed.status, 409, JSON.stringify(mixed.json));
     assert.equal(mixed.json.erro, 'CLIENTE_SEM_VINCULO_ATIVO');

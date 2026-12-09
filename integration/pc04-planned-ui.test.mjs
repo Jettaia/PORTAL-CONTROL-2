@@ -34,7 +34,7 @@ try{
  await page.getByRole('button',{name:'Criar contratação',exact:true}).waitFor();
  const modal=page.locator('#pc04Dialog');
  const customers=modal.getByRole('group',{name:'Clientes',exact:true}),depot=page.locator('#pc04_depositoId');
- const selectCustomers=customers.getByText('Selecione os clientes (opcional)',{exact:true});
+ const selectCustomers=customers.getByText('Selecione pelo menos um cliente',{exact:true});
  await selectCustomers.click();
  const horizon=customers.getByRole('checkbox',{name:'Cliente Horizonte',exact:true});
  const valley=customers.getByRole('checkbox',{name:'Cliente Vale',exact:true});
@@ -50,15 +50,29 @@ try{
  await selectCustomers.click();
  assert.equal(await horizon.isChecked(),false);
  assert.equal(await valley.isChecked(),false);
- await horizon.check();await valley.check();
- await valley.press('Escape');
+ await selectCustomers.press('Escape');
  assert.equal(await modal.isVisible(),true);
  assert.equal(await horizon.isVisible(),false);
- await page.getByLabel('Observação',{exact:true}).fill('Reforço na expedição.\nSolicitação do cliente.');
+ const reason=modal.getByLabel('Motivo da contratação',{exact:true});
+ const submit=modal.getByRole('button',{name:'Criar contratação',exact:true});
+ const createRequest='POST /api/pc04/contratacoes';
+ const reasonText='Reforço na expedição.\nSolicitação do cliente.';
+ await reason.fill(reasonText);
  await page.getByRole('combobox',{name:'Prestador',exact:true}).fill('Prestador');await page.locator('#pc04ProviderOptions').getByRole('option').first().click();
  for(const [name,value]of [['tipoServicoId','1'],['gestorId','1']])await page.locator('#pc04_'+name).selectOption(value);
  for(const [name,date,time]of [['inicioPrevisto','2026-11-05','08:00'],['fimPrevisto','2026-11-05','18:00']]){await page.locator('#pc04_'+name+'_date').fill(date);await page.locator('#pc04_'+name+'_time').fill(time);}await page.locator('#pc04_valor').fill('100,00');
  await modal.getByText('Sem base para comparação',{exact:false}).waitFor();
+ await submit.click();
+ await modal.locator('#pc04CreateMessage').getByText('Selecione pelo menos um cliente.',{exact:true}).waitFor();
+ assert.equal(requests.includes(createRequest),false);
+ await selectCustomers.click();await horizon.check();await valley.check();await valley.press('Escape');
+ for(const blank of ['', '   ']){
+  await reason.fill(blank);
+  await submit.click();
+  assert.equal(await reason.evaluate(el=>el.validity.valid),false);
+  assert.equal(requests.includes(createRequest),false);
+ }
+ await reason.fill(reasonText);
  fs.mkdirSync(evidence,{recursive:true});
  for(const width of [1440,783,390]){
   await page.setViewportSize({width,height:width===783?774:960});
@@ -82,20 +96,22 @@ try{
    await modal.locator('#pc04_gestorId').focus();
    assert.equal(await valley.isVisible(),false);
    await selection.click();await valley.waitFor();
-   await modal.getByLabel('Observação',{exact:true}).click();
+   await reason.click();
    assert.equal(await valley.isVisible(),false);
   }else await selection.click();
-  await page.getByLabel('Observação',{exact:true}).scrollIntoViewIfNeeded();
+  await reason.scrollIntoViewIfNeeded();
   await modal.screenshot({path:evidence+'/cadastro-'+width+'.png',animations:'disabled'});
  }
  await page.setViewportSize({width:1440,height:960});
  await page.getByRole('button',{name:'Criar contratação',exact:true}).click();
  await page.getByText('Contratação criada.',{exact:true}).waitFor();
+ assert.equal(requests.filter(request=>request===createRequest).length,1);
  await modal.getByText('Cliente Horizonte',{exact:true}).waitFor();
  await modal.getByText('Cliente Vale',{exact:true}).waitFor();
  assert.equal(await modal.getByText('Reforço na expedição. Solicitação do cliente.').count(),1);
  assert.equal(await page.locator('#pc04_dataServico').count(),0);
  const summary=page.locator('#pc04Detail .pc04-summary');
+ assert.equal(await modal.locator('.pc04-summary-primary dt').filter({hasText:/^Motivo da contratação$/}).count(),1);
  assert.equal(await summary.locator('dt').filter({hasText:/^Depósito$/}).count(),1);
  assert.equal(await summary.locator('dt').filter({hasText:/^Atividade$/}).count(),1);
  assert.equal(await summary.locator('dt').filter({hasText:'Depósito / atividade'}).count(),0);
