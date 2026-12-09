@@ -26,7 +26,15 @@
  <span class="fin01-toolbar-selected-total" data-fin01-selected-total hidden>Valor selecionado <b></b></span>
  </div><button type="button" id="fin02BatchStart" hidden>Gerar recibos do período</button></div></div>
  <section id="fin02Batch" aria-label="Lote de recibos" aria-live="polite"></section>
- <div class="fin01-scroll fin01-queue" tabindex="0" role="region" aria-label="Contratações liberadas"><table><thead><tr><th id="fin01SelectHeader" class="fin01-select-cell" hidden></th><th>Contratação</th><th>Prestador / depósito</th><th>Serviço / atividade</th><th>Liberação</th><th class="fin01-money">Valor liberado</th><th>Situação</th><th>Recibo</th><th><span class="fin01-sr">Detalhes</span></th></tr></thead><tbody id="fin01Rows"></tbody></table></div>
+ <div class="fin01-scroll fin01-queue" role="region" aria-label="Contratações liberadas">
+ <table role="table"><thead role="rowgroup"><tr role="row">
+ <th scope="col" role="columnheader" id="fin01SelectHeader" class="fin01-select-cell" hidden></th>
+ <th scope="col" role="columnheader" class="fin01-number">Contratação</th><th scope="col" role="columnheader">Prestador / depósito</th>
+ <th scope="col" role="columnheader" class="fin01-cost-center">Centro de custo</th><th scope="col" role="columnheader">Clientes</th>
+ <th scope="col" role="columnheader">Serviço / atividade</th><th scope="col" role="columnheader" class="fin01-release">Liberação</th>
+ <th scope="col" role="columnheader" class="fin01-money">Valor liberado</th><th scope="col" role="columnheader" class="fin01-status">Situação</th>
+ <th scope="col" role="columnheader" class="fin01-receipt">Recibo</th><th scope="col" role="columnheader" class="fin01-detail-cell"><span class="fin01-sr">Detalhes</span></th>
+ </tr></thead><tbody id="fin01Rows" role="rowgroup"></tbody></table></div>
  <footer class="fin01-totals" id="fin01Totals" aria-live="polite">
  <span>Valor exibido <b id="fin01ShownValue"></b></span>
  <span id="fin01SelectedTotal" data-fin01-selected-total aria-atomic="true" hidden>Valor selecionado <b id="fin01SelectedValue"></b></span>
@@ -72,18 +80,23 @@
  function sumAmount(records){const sum=records.reduce((sum,r)=>sum+cents(r.ValorLiberado),0n);return amount(String(sum/100n)+'.'+String(sum%100n).padStart(2,'0'));}
  async function api(path,method='GET',body={}){const response=await fetch('/api/financeiro'+path,{signal:controller.signal,credentials:'same-origin',cache:'no-store',method,...(method==='POST'?{headers:{'Content-Type':'application/json','x-jetta-request':'web'},body:JSON.stringify(body)}:{})});const data=await response.json();if(!response.ok){const error=Error(batchErrors[data.erro]||data.erro||'Não foi possível consultar o financeiro.');error.codigo=data.codigo||data.erro;throw error;}return data;}
  function render(){
-  const header=$('fin01SelectHeader');header.hidden=!canOperate;header.replaceChildren();
+  const header=$('fin01SelectHeader'),headings=header.parentElement.cells;
+  header.hidden=!canOperate;header.replaceChildren();
   if(canOperate){const checkbox=el('input');checkbox.type='checkbox';checkbox.id='fin01SelectAll';checkbox.setAttribute('aria-label','Selecionar todas as contratações carregadas');checkbox.addEventListener('change',()=>{for(const row of rows){if(checkbox.checked)selected.add(String(row.ContratacaoId));else selected.delete(String(row.ContratacaoId));}selectionControls();});header.append(checkbox);}
   const target=$('fin01Rows');target.replaceChildren();
-  if(!rows.length){const tr=el('tr'),td=el('td','Nenhuma contratação encontrada para os filtros informados.');td.colSpan=canOperate?9:8;tr.append(td);target.append(tr);}
-  for(const row of rows){const tr=el('tr');tr.dataset.contract=row.ContratacaoId;
+  if(!rows.length){const tr=el('tr'),td=el('td','Nenhuma contratação encontrada para os filtros informados.');tr.setAttribute('role','row');td.setAttribute('role','cell');td.colSpan=headings.length-Number(header.hidden);tr.append(td);target.append(tr);}
+  for(const row of rows){const tr=el('tr');tr.dataset.contract=row.ContratacaoId;tr.setAttribute('role','row');
    if(canOperate){const td=el('td',undefined,'fin01-select-cell'),checkbox=el('input');checkbox.type='checkbox';checkbox.dataset.fin01Select=String(row.ContratacaoId);checkbox.setAttribute('aria-label','Selecionar contratação '+row.Numero);checkbox.addEventListener('change',()=>{if(checkbox.checked)selected.add(String(row.ContratacaoId));else selected.delete(String(row.ContratacaoId));selectionControls();});td.append(checkbox);tr.append(td);}
    tr.append(el('td','#'+row.Numero,'fin01-number'));
-   const provider=el('td');provider.append(el('strong',row.Prestador),el('small',depotLabel(row.Deposito,row.CentroCusto)));tr.append(provider);
+   const provider=el('td',undefined,'fin01-provider');provider.append(el('strong',row.Prestador),el('small',row.Deposito));
+   const clients=el('td',undefined,'fin01-clients');
+   if(row.Clientes?.length)clients.append(...row.Clientes.map(client=>el('div',client.Nome)));
+   else clients.textContent='—';
+   tr.append(provider,el('td',row.CentroCusto||'—','fin01-cost-center'),clients);
    const service=el('td');service.append(el('span',serviceDate(row.DataServico)),el('small',row.Tipo));tr.append(service);
    const release=el('td',timestamp(row.LiberadoEmUtc),'fin01-release');tr.append(release,el('td',amount(row.ValorLiberado),'fin01-money'));
    const status=el('td'),badge=statusBadge(row.Situacao);status.append(badge);tr.append(status);
-   const td=el('td'),button=el('button',undefined,'fin01-detail-button');button.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>';button.type='button';button.setAttribute('aria-label','Detalhes da contratação '+row.Numero);button.addEventListener('click',()=>detail(row.ContratacaoId,root));td.append(button);
+   const td=el('td',undefined,'fin01-detail-cell'),button=el('button',undefined,'fin01-detail-button');button.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>';button.type='button';button.setAttribute('aria-label','Detalhes da contratação '+row.Numero);button.addEventListener('click',()=>detail(row.ContratacaoId,root));td.append(button);
    const receiptCell=el('td');
    if(row.Situacao==='PAGO'||row.ReciboId){
     const link=el('a','Abrir recibo','fin02-print');
@@ -94,7 +107,12 @@
    }
    else if(canOperate){const emit=el('button','Gerar recibo');emit.type='button';emit.setAttribute('aria-label','Gerar recibo da contratação '+row.Numero);emit.addEventListener('click',()=>generateReceipt(row.ContratacaoId,emit,$('fin01Message')));receiptCell.append(emit);}
    else receiptCell.textContent='Ainda não emitido';
-   tr.append(receiptCell,td);target.append(tr);
+   tr.append(receiptCell,td);
+   for(const cell of tr.cells){
+    cell.setAttribute('role','cell');
+    cell.dataset.label=headings[cell.cellIndex+Number(header.hidden)].textContent;
+   }
+   target.append(tr);
   }$('fin01More').hidden=!next;$('fin01Count').textContent=rows.length+' contratações'+(next?' carregadas':'');
   selectionControls();
   $('fin01ShownValue').textContent=sumAmount(rows);

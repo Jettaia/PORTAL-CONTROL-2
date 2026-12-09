@@ -63,13 +63,13 @@ export function contractsWorkbook(report, options = {}) {
       }
       return textCell(address, field === 'CPF' ? formatProviderDocument(record[field]) : record[field]);
     });
-    rows.push(`<row r="${row}" ht="32" customHeight="1">${cells.join('')}</row>`);
+    rows.push(`<row r="${row}"${options.autoRowHeight ? '' : ' ht="32" customHeight="1"'}>${cells.join('')}</row>`);
   }
   const totalRow = report.registros.length + 6;
   rows.push(`<row r="${totalRow}" ht="28" customHeight="1">${textCell(`${totalLabelColumn}${totalRow}`, 'Total (R$)', 4)}${total.numeric ? numberCell(`${moneyColumn}${totalRow}`, total.raw, 6) : textCell(`${moneyColumn}${totalRow}`, total.raw, 4)}</row>`);
   if (preservePrecision) rows.push(`<row r="${totalRow + 1}" ht="34" customHeight="1">${textCell(`A${totalRow + 1}`, 'Para preservar a precisão, valores que excedem a capacidade numérica do Excel são apresentados como texto.')}</row>`);
   const lastColumn = String.fromCharCode(64 + headers.length);
-  const widths = options.fields ? [24, 38, 25, 30, 32, 20, 26, 22] : [24, 38, 26, 25, 30, 32, 20, 26, 22];
+  const widths = options.columnWidths || (options.fields ? [24, 38, 25, 30, 32, 20, 26, 22] : [24, 38, 26, 25, 30, 32, 20, 26, 22]);
   const merges = [`A1:${lastColumn}1`, `A2:${lastColumn}2`, `A3:${lastColumn}3`, `A4:${lastColumn}4`, ...(preservePrecision ? [`A${totalRow + 1}:${lastColumn}${totalRow + 1}`] : [])];
   const sheet = `<worksheet xmlns="${namespace}"><sheetViews><sheetView workbookViewId="0"><pane ySplit="5" topLeftCell="A6" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${widths.map((width, i) => `<col min="${i + 1}" max="${i + 1}" width="${width}" customWidth="1"/>`).join('')}</cols><sheetData>${rows.join('')}</sheetData><autoFilter ref="A5:${lastColumn}${Math.max(5, totalRow - 1)}"/><mergeCells count="${merges.length}">${merges.map(ref => `<mergeCell ref="${ref}"/>`).join('')}</mergeCells></worksheet>`;
   return zip([

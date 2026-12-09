@@ -12,7 +12,7 @@ import fs from 'node:fs';
 test('FIN01 export: Excel/PDF completos, filtros e escopos HTTP/SQL',{skip:process.env.FIN01_EXPORT_SQL_TESTS!=='YES',timeout:300000},async()=>{
  const sqlServer='localhost\\SQLEXPRESS',database='JETTA_CONTROL_B3_TEST_'+crypto.randomBytes(6).toString('hex');
  let now='2026-10-31T01:30:00Z';
- const cfg={server:sqlServer,database,host:'127.0.0.1',port:0,driver:'ODBC Driver 18 for SQL Server',trust:true,token:'chave-de-teste-com-quarenta-caracteres-nao-hex',mfaRequired:false,pc01:true,pc02:true,pc03:true,pc04:true,pc08:true,pc10:true,fin01:true,exportNow:()=>new Date('2026-11-09T12:00:00Z')};
+ const cfg={server:sqlServer,database,host:'127.0.0.1',port:0,driver:'ODBC Driver 18 for SQL Server',trust:true,token:'chave-de-teste-com-quarenta-caracteres-nao-hex',mfaRequired:false,pc01:true,pc02:true,pc03:true,pc04:true,pc08:true,pc10:true,fin01:true,contratacaoContexto:true,contratacaoClientesMultiplos:true,exportNow:()=>new Date('2026-11-09T12:00:00Z')};
  const master=await connectPilot('master',sqlServer);let db,server;
  try{
   await master.query(`CREATE DATABASE [${database}]`);db=await connectPilot(database,sqlServer);await installSchema(db,crypto.randomBytes(32).toString('hex'),{test:true});await seedCatalog(db);
@@ -31,6 +31,11 @@ test('FIN01 export: Excel/PDF completos, filtros e escopos HTTP/SQL',{skip:proce
   await db.query(`WITH nums AS(SELECT TOP(107) ROW_NUMBER() OVER(ORDER BY object_id) N FROM sys.all_objects)
    INSERT Operacao.Contratacao(Numero,DepositoId,PrestadorId,TipoServicoId,GestorResponsavelId,DataServico,InicioPrevisto,FimPrevisto,EntradaReal,SaidaReal,EntradaOrigem,SaidaOrigem,Valor,Status,Versao,CriadoPor,ConferidoPor,LiberadoEmUtc,ValorLiberado,LiberacaoBloqueada)
    SELECT CASE WHEN N>105 THEN N-105 ELSE N END,CASE WHEN N>105 THEN 2 ELSE 1 END,CASE WHEN N%2=0 THEN 2 ELSE 1 END,1,1,'2026-11-09','2026-11-09T08:00:00','2026-11-09T12:00:00','2026-11-09T08:00:00','2026-11-09T12:00:00','MANUAL','MANUAL',12.25,'LIBERADA',1,1,1,DATEADD(second,N,CONVERT(datetime2,'2026-11-09T13:00:00')),12.25,1 FROM nums;`);
+  await db.query(`UPDATE Cadastro.Deposito SET CentroCusto=N'CC-019' WHERE DepositoId=1;
+   INSERT Cadastro.Cliente(Nome) VALUES(N'Ágora & Filhos'),(N'Mercado Sul'),(N'Cliente sem seleção');
+   INSERT Cadastro.ClienteDeposito(DepositoId,ClienteId,Ativo) VALUES(1,1,1),(1,2,0),(1,3,1);
+   INSERT Operacao.ContratacaoContexto(ContratacaoId,ClienteId) SELECT ContratacaoId,1 FROM Operacao.Contratacao WHERE DepositoId=1 AND Numero=1;
+   INSERT Operacao.ContratacaoCliente(ContratacaoId,ClienteId) SELECT ContratacaoId,ClienteId FROM Operacao.Contratacao CROSS JOIN Cadastro.Cliente WHERE DepositoId=1 AND Numero IN(2,105) AND ClienteId IN(1,2);`);
   const receipt=(await call('/api/financeiro/contratacoes/1/recibo',admin,{})).data.recibo;
   await call('/api/financeiro/contratacoes/2/recibo',admin,{});
   await call('/api/financeiro/contratacoes/1/pagamento',admin,{reciboId:receipt.ReciboId,baixaAnteriorId:null,arquivo:{nome:'assinado.pdf',tipo:'application/pdf',conteudoBase64:Buffer.from('%PDF-1.4\nrecibo assinado\n%%EOF').toString('base64')}});
@@ -43,6 +48,14 @@ test('FIN01 export: Excel/PDF completos, filtros e escopos HTTP/SQL',{skip:proce
   for(const format of ['xlsx','pdf'])await get(format,null,'',401);
   const list=(await call('/api/financeiro/contratacoes',admin)).data;assert.equal(list.registros.length,100);assert.ok(list.proximaPagina);
   const adminFile=(await get('xlsx',admin,'depositoId=1')).buffer;assert.equal(count(adminFile),105);assert.match(sheet(adminFile),/Quantidade: 105/);assert.ok(!sheet(adminFile).includes('<f>'));assert.ok(sheet(adminFile).includes('&lt;b&gt;Texto&lt;/b&gt;'));assert.ok(sheet(adminFile).includes('1286.25'));
+  const exported=sheet(adminFile);
+  assert.match(exported,/<c r="D5"[^>]*>[^<]*<is><t[^>]*>Centro de custo<\/t>/);
+  assert.match(exported,/<c r="E5"[^>]*>[^<]*<is><t[^>]*>Clientes<\/t>/);
+  assert.match(exported,/<c r="D6"[^>]*><is><t[^>]*>CC-019<\/t>/);
+  assert.match(exported,/<c r="E6"[^>]*><is><t[^>]*>Ágora &amp; Filhos<\/t>/);
+  for(const row of [7,110])assert.match(exported,new RegExp('<c r="E'+row+'"[^>]*><is><t[^>]*>Ágora &amp; Filhos, Mercado Sul</t>'));
+  assert.match(exported,/<c r="E8"[^>]*><is><t[^>]*>—<\/t>/);
+  assert.ok(!exported.includes('Cliente sem seleção'));
   assert.equal(count((await get('xlsx',admin)).buffer),107);assert.equal(count((await get('xlsx',actors.financeiro.cookie)).buffer),107);
   for(const actor of [actors.gestorA,actors.gestorB])for(const format of ['xlsx','pdf'])await get(format,actor.cookie,'',403);
   for(const [state,expected] of [['AGUARDANDO_PAGAMENTO',105],['RECIBO_GERADO',1],['PAGO',1]])assert.equal(count((await get('xlsx',admin,'situacao='+state)).buffer),expected);
@@ -50,6 +63,18 @@ test('FIN01 export: Excel/PDF completos, filtros e escopos HTTP/SQL',{skip:proce
   assert.equal(count((await get('xlsx',admin,'inicio=2026-11-08&fim=2026-11-08')).buffer),0);assert.equal(count((await get('xlsx',admin,'numero=99999')).buffer),0);
   for(const query of ['cursor=abc','inicio=2026-02-30','inicio=2026-11-10&fim=2026-11-09','depositoId=1x','situacao=LIBERADA','prestadorId=1&prestadorId=2'])await get('xlsx',admin,query,400);
   const pdf=await get('pdf',admin,'depositoId=1');assert.equal(pdf.buffer.subarray(0,5).toString(),'%PDF-');assert.equal(pdf.headers.get('content-type'),'application/pdf');assert.ok((pdf.buffer.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length>1);
+  const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const parsed=getDocument({data:new Uint8Array(pdf.buffer),useSystemFonts:true});
+  try{
+   const document=await parsed.promise,pages=[];
+   for(let number=1;number<=document.numPages;number++){
+    const page=await document.getPage(number),contents=await page.getTextContent();
+    pages.push(contents.items.map(item=>item.str).join(' ').replace(/\s+/g,' '));
+   }
+   for(const expected of ['Centro de custo','Clientes','CC-019','Ágora & Filhos','Mercado Sul'])assert.ok(pages[0].includes(expected),expected);
+   assert.ok(pages.at(-1).includes('Mercado Sul'),'o PDF exporta clientes após a primeira página da fila');
+   assert.ok(!pages.join(' ').includes('Cliente sem seleção'));
+  }finally{await parsed.destroy();}
   const emptyPdf=await get('pdf',admin,'numero=99999');assert.equal(emptyPdf.buffer.subarray(0,5).toString(),'%PDF-');
   fs.mkdirSync('artifacts/fin01-export',{recursive:true});fs.writeFileSync('artifacts/fin01-export/financeiro.xlsx',adminFile);fs.writeFileSync('artifacts/fin01-export/financeiro.pdf',pdf.buffer);fs.writeFileSync('artifacts/fin01-export/vazio.pdf',emptyPdf.buffer);
   assert.equal(await snapshot(),before);assert.equal(Number((await db.query('SELECT COUNT(*) N FROM Seguranca.Auditoria'))[0].N),audits);

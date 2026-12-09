@@ -128,8 +128,8 @@ a { color: var(--jc-navy); text-underline-offset: 3px; }
 #dashboard .view-section table td button { margin: 3px; white-space: nowrap; }
 #dashboard .b24a-table table { min-width: 880px; }
 #dashboard #pc03Panel table td:first-child { min-width: 240px; }
-#dashboard :is(.pc04-table, .fin01-scroll) td:nth-child(2),
-#dashboard :is(.pc04-table, .fin01-scroll) td:nth-child(3) { min-width: 200px; }
+#dashboard :is(.pc04-table, .fin01-scroll:where(:not(.fin01-queue))) td:nth-child(2),
+#dashboard :is(.pc04-table, .fin01-scroll:where(:not(.fin01-queue))) td:nth-child(3) { min-width: 200px; }
 #dashboard .pc04-table { border-top: 0; border-radius: 0 0 8px 8px; }
 #dashboard .pc04-toolbar { background: var(--jc-navy); padding: 16px; gap: 16px; }
 #dashboard .pc04-toolbar button { border-color: #7895b2; }

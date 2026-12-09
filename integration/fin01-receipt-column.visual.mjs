@@ -41,7 +41,7 @@ try{
   }
   const print=table.getByRole('link',{name:'Abrir recibo da contratação 101',exact:true});const popupPromise=page.waitForEvent('popup');await print.click();const popup=await popupPromise;await popup.waitForLoadState();assert.match(popup.url(),/contratacoes\/1\/recibo\/impressao$/);assert.equal(writes,perfil==='GESTOR'?0:2);await popup.close();
   for(const width of [1440,390]){await page.setViewportSize({width,height:1000});await print.scrollIntoViewIfNeeded();assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));await page.screenshot({path:`artifacts/fin01-receipt-column/${perfil}-${width}.png`,fullPage:true});}
-  empty=true;await page.evaluate(()=>window.dispatchEvent(new Event('jetta:fin01')));await page.getByText('Nenhuma contratação encontrada para os filtros informados.',{exact:true}).waitFor();assert.equal(await table.locator('td').getAttribute('colspan'),'8');
+  empty=true;await page.evaluate(()=>window.dispatchEvent(new Event('jetta:fin01')));await page.getByText('Nenhuma contratação encontrada para os filtros informados.',{exact:true}).waitFor();assert.equal(Number(await table.locator('td').getAttribute('colspan')),await page.locator('.fin01-queue').getByRole('columnheader').count());
   assert.deepEqual(errors,[]);await page.close();
  }
  console.log('PASS coluna Recibo: ADM/Financeiro geram pela linha, erro/repetição, atualização/impressão, gestor leitura, vazio e desktop/mobile.');

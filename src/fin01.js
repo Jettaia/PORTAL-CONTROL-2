@@ -23,6 +23,16 @@ const columns=`c.ContratacaoId,c.Numero,c.DepositoId,c.PrestadorId,c.TipoServico
  d.Nome Deposito,d.CentroCusto,d.Cidade,d.Estado,p.Nome Prestador,t.Nome Tipo,g.Nome GestorResponsavel,c.ConferidoPor,l.Nome LiberadoPor,
  CONVERT(varchar(10),c.DataServico,23) DataServico,CONVERT(varchar(40),c.ValorLiberado) ValorLiberado,
  CONVERT(varchar(27),c.LiberadoEmUtc,126) LiberadoEmUtc,${state} Situacao,r.ReciboId,CONVERT(varchar(10),r.DataEmissao,23) DataEmissao,CAST(CASE WHEN ${receiptCompatible} THEN 1 ELSE 0 END AS bit) ReciboCompativel`;
+function selectedCustomers(cfg){
+ if(!cfg.contratacaoContexto)return "N'[]'";
+ const links=`SELECT ContratacaoId,ClienteId FROM Operacao.ContratacaoContexto
+  ${cfg.contratacaoClientesMultiplos?'UNION SELECT ContratacaoId,ClienteId FROM Operacao.ContratacaoCliente':''}`;
+ return `(SELECT cliente.Nome FROM (${links}) vinculo
+  JOIN Cadastro.Cliente cliente ON cliente.ClienteId=vinculo.ClienteId
+  WHERE vinculo.ContratacaoId=c.ContratacaoId ORDER BY cliente.Nome,cliente.ClienteId FOR JSON PATH)`;
+}
+const queueColumns=cfg=>`${columns},${selectedCustomers(cfg)} ClientesJson`;
+const queueRow=({ClientesJson,...row})=>({...row,Clientes:JSON.parse(ClientesJson||'[]')});
 function cursor(raw){
  if(typeof raw!=='string'||raw.length>200||! /^[A-Za-z0-9_-]+$/.test(raw))fail('CURSOR_INVALIDO');
  let parsed;try{parsed=JSON.parse(Buffer.from(raw,'base64url').toString('utf8'));}catch{fail('CURSOR_INVALIDO');}
@@ -44,8 +54,8 @@ function filters(q){
 // Keep the same filters when sending opaque proximaPagina as cursor.
 export async function list(cfg,actor,q={}){
  const predicates=filters(q);return financeTransaction(cfg,actor,async(db,user)=>{
-  const rows=await db.query(`SELECT TOP(101) ${columns} FROM Operacao.Contratacao c${joins} WHERE ${[eligible,scope(actor,user),...predicates].join(' AND ')} ORDER BY c.Numero,c.ContratacaoId`);
-  const registros=rows.slice(0,100),last=registros.at(-1);
+  const rows=await db.query(`SELECT TOP(101) ${queueColumns(cfg)} FROM Operacao.Contratacao c${joins} WHERE ${[eligible,scope(actor,user),...predicates].join(' AND ')} ORDER BY c.Numero,c.ContratacaoId`);
+  const registros=rows.slice(0,100).map(queueRow),last=registros.at(-1);
   return {registros,proximaPagina:rows.length>100?Buffer.from(JSON.stringify(['numero',String(last.Numero),String(last.ContratacaoId)])).toString('base64url'):null,podeOperar:canIssueReceipt(user),podeEmitirRecibo:canIssueReceipt(user)};
  });
 }
@@ -56,8 +66,9 @@ export async function exportData(cfg,actor,q={},maxRows=100000){
  const predicates=filters(q);if(!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>100000)fail('LIMITE_INVALIDO');
  return financeTransaction(cfg,actor,async(db,user)=>{
   const where=[eligible,scope(actor,user),...predicates].join(' AND ');
-  const registros=await db.query(`SELECT TOP(${maxRows+1}) ${columns} FROM Operacao.Contratacao c${joins} WHERE ${where} ORDER BY c.Numero,c.ContratacaoId`);
-  if(registros.length>maxRows)fail('EXPORTACAO_MUITOS_REGISTROS',413);
+  const rows=await db.query(`SELECT TOP(${maxRows+1}) ${queueColumns(cfg)} FROM Operacao.Contratacao c${joins} WHERE ${where} ORDER BY c.Numero,c.ContratacaoId`);
+  if(rows.length>maxRows)fail('EXPORTACAO_MUITOS_REGISTROS',413);
+  const registros=rows.map(queueRow);
   const used=Object.fromEntries(Object.entries(q).filter(([,value])=>value));
   // Names are selected only through the authorized financial view; foreign IDs reveal no labels.
   let depotName,providerName;
