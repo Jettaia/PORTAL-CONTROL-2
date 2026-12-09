@@ -50,7 +50,7 @@ test('Diretor supervisiona todos os depósitos e só Coordenador pede liberaçã
   assert.equal((await call('/api/auth/me',director.cookie)).data.usuario.perfil,'DIRETOR');
   assert.deepEqual((await call('/api/depositos/permitidos',director.cookie)).data.depositos.map(d=>Number(d.DepositoId)),[1]);
   await call('/api/pc01/usuarios',director.cookie,null,403);
-  await call('/api/financeiro/contratacoes',director.cookie,null,403);
+  assert.equal((await call('/api/financeiro/catalogo',director.cookie)).data.podeOperar,true);
 
   const date=offset=>new Date(Date.now()+offset*86400000).toISOString().slice(0,10);
   async function create(offset){

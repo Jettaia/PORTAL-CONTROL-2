@@ -36,7 +36,7 @@ test('FIN03 importação: QR digitalizado, prévia sem escrita, vínculos, autor
   };
   const login=async email=>(await request('/api/auth/login',null,{email,senha:password})).cookie;
   const admin=await login('admin@example.test'),actors={};
-  for(const [name,roles,depots] of [['financeiro',['FINANCEIRO'],[]],['gestorA',['GESTOR'],[1]],['gestorB',['GESTOR'],[2]],['coordFinanceiro',['COORDENADOR','FINANCEIRO'],[1]]]){
+  for(const [name,roles,depots] of [['financeiro',['FINANCEIRO'],[]],['gestorA',['GESTOR'],[1]],['gestorB',['GESTOR'],[2]],['coordFinanceiro',['COORDENADOR','FINANCEIRO'],[1]],['diretor',['DIRETOR'],[1]]]){
    const {data}=await request('/api/pc01/usuarios',admin,{nome:name,email:name+'@example.test',funcoes:roles,depositos:depots,ativo:true,senha:password},201);
    actors[name]={id:data.usuarioId,cookie:await login(name+'@example.test')};
   }
@@ -49,7 +49,7 @@ test('FIN03 importação: QR digitalizado, prévia sem escrita, vínculos, autor
   };
   const a=await create(1,'2026-11-01'),b=await create(2,'2026-11-02'),stale=await create(1,'2026-11-03');
   const ra=(await request(root(a)+'/recibo',admin,{})).data.recibo;
-  const rb=(await request(root(b)+'/recibo',admin,{})).data.recibo;
+  const rb=(await request(root(b)+'/recibo',actors.diretor.cookie,{})).data.recibo;
   const rs=(await request(root(stale)+'/recibo',admin,{})).data.recibo;
   // Test the public endpoint first: a missing implementation fails before PDF fixtures/dependencies are needed.
   await request(prefix+'/previa',null,{arquivo:{}},401);
@@ -105,8 +105,8 @@ test('FIN03 importação: QR digitalizado, prévia sem escrita, vínculos, autor
   await request(prefix+'/'+legacy.previa,admin,undefined,200,'DELETE');
   stage('prévia pela interface integrada autenticada');
   await page.setViewportSize({width:1440,height:1000});
-  const separator=admin.indexOf('=');
-  await page.context().addCookies([{name:admin.slice(0,separator),value:admin.slice(separator+1),url:origin}]);
+  const directorCookie=actors.diretor.cookie,separator=directorCookie.indexOf('=');
+  await page.context().addCookies([{name:directorCookie.slice(0,separator),value:directorCookie.slice(separator+1),url:origin}]);
   await page.goto(origin);await page.locator('#dashboard').waitFor({state:'visible'});
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent('jetta:go',{detail:'pagamentos'})));
   await page.getByRole('button',{name:'Importar recibos assinados',exact:true}).click();
@@ -124,7 +124,7 @@ test('FIN03 importação: QR digitalizado, prévia sem escrita, vínculos, autor
   await page.getByRole('button',{name:'Descartar importação',exact:true}).click();
   assert.deepEqual(await counts(),baseline,'conferir e descartar pela UI não produz pagamento');
   stage('prévia QR em PDF sem camada de texto');
-  const preview=(await request(prefix+'/previa',admin,{arquivo})).data;
+  const preview=(await request(prefix+'/previa',directorCookie,{arquivo})).data;
   assert.ok(preview.previa);assert.equal(preview.paginas.length,3);
   const pa=preview.paginas[0],pb=preview.paginas[1];
   assert.equal(String(pa.contratacaoId),String(a.ContratacaoId));assert.equal(String(pb.contratacaoId),String(b.ContratacaoId));
@@ -133,34 +133,34 @@ test('FIN03 importação: QR digitalizado, prévia sem escrita, vínculos, autor
   assert.equal(String(pa.reciboId),String(ra.ReciboId));assert.equal(String(pb.reciboId),String(rb.ReciboId));
   assert.deepEqual(await counts(),baseline,'prévia não cria baixa nem anexo');
   await request(prefix+'/previa',actors.coordFinanceiro.cookie,{arquivo},403);
-  const getImage=await fetch(origin+prefix+'/'+preview.previa+'/paginas/1',{headers:{Cookie:admin}});
+  const getImage=await fetch(origin+prefix+'/'+preview.previa+'/paginas/1',{headers:{Cookie:directorCookie}});
   assert.equal(getImage.status,200);assert.match(getImage.headers.get('content-type'),/^image\/png/);assert.ok((await getImage.arrayBuffer()).byteLength>100);
   await request(prefix+'/vincular',actors.financeiro.cookie,{previa:preview.previa,paginas:[1],numero:String(a.Numero),depositoId:String(a.DepositoId)},404);
   await request(prefix+'/confirmar',actors.gestorA.cookie,{previa:preview.previa,itens:[]},403);
   assert.equal(String(a.Numero),String(b.Numero),'fixture protege numeração repetida entre depósitos');
-  await request(prefix+'/vincular',admin,{previa:preview.previa,paginas:[1],numero:String(a.Numero)},404);
-  await request(prefix+'/vincular',admin,{previa:preview.previa,paginas:[1],numero:String(b.Numero),depositoId:String(b.DepositoId)},409);
-  const linked=(await request(prefix+'/vincular',admin,{previa:preview.previa,paginas:[1,3],numero:String(a.Numero),depositoId:String(a.DepositoId)})).data.item;
+  await request(prefix+'/vincular',directorCookie,{previa:preview.previa,paginas:[1],numero:String(a.Numero)},404);
+  await request(prefix+'/vincular',directorCookie,{previa:preview.previa,paginas:[1],numero:String(b.Numero),depositoId:String(b.DepositoId)},409);
+  const linked=(await request(prefix+'/vincular',directorCookie,{previa:preview.previa,paginas:[1,3],numero:String(a.Numero),depositoId:String(a.DepositoId)})).data.item;
   assert.deepEqual(linked.paginas,[1,3]);assert.equal(String(linked.reciboId),String(ra.ReciboId));
   const item=(row,paginas)=>({paginas,contratacaoId:row.contratacaoId,reciboId:row.reciboId,baixaAnteriorId:row.baixaAnteriorId??null});
   stage('seleção, separação e persistência real');
   const selected=item(linked,[1,3]);
-  await request(prefix+'/confirmar',admin,{previa:preview.previa,itens:[selected,selected]},400);
+  await request(prefix+'/confirmar',directorCookie,{previa:preview.previa,itens:[selected,selected]},400);
   assert.deepEqual(await counts(),baseline,'grupos duplicados não podem produzir escrita parcial');
-  const result=(await request(prefix+'/confirmar',admin,{previa:preview.previa,itens:[selected]})).data;
+  const result=(await request(prefix+'/confirmar',directorCookie,{previa:preview.previa,itens:[selected]})).data;
   assert.equal(result.pagos,1);assert.equal(result.falhas,0);
   assert.equal((await request(root(a),admin)).data.registro.Situacao,'PAGO');
   assert.equal((await request(root(b),admin)).data.registro.Situacao,'RECIBO_GERADO','não selecionado permanece pendente');
   assert.deepEqual(await counts(),{ContratacaoBaixa:1,ContratacaoAnexo:1});
   const payment=(await request(root(a)+'/pagamento',admin)).data;
   const download=root(a)+'/anexos/'+payment.pagamento.AnexoId;
-  const attached=await fetch(origin+download,{headers:{Cookie:admin}});
+  const attached=await fetch(origin+download,{headers:{Cookie:directorCookie}});
   const saved=await PDFDocument.load(await attached.arrayBuffer());assert.equal(saved.getPageCount(),2,'anexo contém somente páginas escolhidas para a contratação');
   await request(download,actors.gestorB.cookie,undefined,403);
   // Repeating a successful selection cannot create another payment/attachment.
-  await request(prefix+'/confirmar',admin,{previa:preview.previa,itens:[selected]},400);
+  await request(prefix+'/confirmar',directorCookie,{previa:preview.previa,itens:[selected]},400);
   assert.deepEqual(await counts(),{ContratacaoBaixa:1,ContratacaoAnexo:1});
-  await request(prefix+'/'+preview.previa,admin,undefined,200,'DELETE');
+  await request(prefix+'/'+preview.previa,directorCookie,undefined,200,'DELETE');
   stage('descarte sem escrita e divergência após prévia');
   const discard=(await request(prefix+'/previa',actors.financeiro.cookie,{arquivo:file(await makePdf([pngB]))})).data;
   await request(prefix+'/'+discard.previa,actors.financeiro.cookie,undefined,200,'DELETE');

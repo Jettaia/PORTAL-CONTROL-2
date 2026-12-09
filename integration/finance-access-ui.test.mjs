@@ -13,7 +13,7 @@ test('Financeiro: menu e links diretos respeitam o perfil autenticado', {timeout
   for(const [perfil,funcoes,allowed] of [
    ['GESTOR',['GESTOR'],false],['COORDENADOR',['COORDENADOR'],false],
    ['GESTOR',['GESTOR','FINANCEIRO'],false],['COORDENADOR',['COORDENADOR','FINANCEIRO'],false],
-   ['ADMIN',['ADMIN'],true],['FINANCEIRO',['FINANCEIRO'],true],
+   ['ADMIN',['ADMIN'],true],['FINANCEIRO',['FINANCEIRO'],true],['DIRETOR',['DIRETOR'],true],
   ]){
    const page=await browser.newPage();page.setDefaultTimeout(8000);
    const financeRequests=[];

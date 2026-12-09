@@ -22,7 +22,7 @@ test('FIN01: fila HTTP autenticada, escopo, liberação, filtros e paginação S
   const call=async(path,cookie,body,status=200)=>{const response=await fetch(origin+path,{method:body?'POST':'GET',headers:{Origin:origin,'x-jetta-request':'web','Content-Type':'application/json',...(cookie?{Cookie:cookie}:{})},...(body?{body:JSON.stringify(body)}:{})});const data=await response.json();assert.equal(response.status,status,JSON.stringify(data));return {data,cookie:response.headers.get('set-cookie')?.split(';')[0]};};
   const login=async email=>(await call('/api/auth/login',null,{email,senha:password})).cookie;
   const admin=await login('admin@example.test'),actors={};
-  for(const [name,funcoes,depots] of [['gestorA',['GESTOR'],[1]],['gestorB',['GESTOR','FINANCEIRO'],[2]],['coordenador',['COORDENADOR'],[1]],['coordFinanceiro',['COORDENADOR','FINANCEIRO'],[1]],['financeiro',['FINANCEIRO'],[]]]){
+  for(const [name,funcoes,depots] of [['gestorA',['GESTOR'],[1]],['gestorB',['GESTOR','FINANCEIRO'],[2]],['coordenador',['COORDENADOR'],[1]],['coordFinanceiro',['COORDENADOR','FINANCEIRO'],[1]],['financeiro',['FINANCEIRO'],[]],['diretor',['DIRETOR'],[1]]]){
    const r=await call('/api/pc01/usuarios',admin,{nome:name,email:name+'@example.test',funcoes,depositos:depots,ativo:true,senha:password},201);actors[name]={id:r.data.usuarioId,cookie:await login(name+'@example.test')};
   }
   await db.query('UPDATE Seguranca.UsuarioDeposito SET RevogadoEmUtc=SYSUTCDATETIME() WHERE UsuarioId=1');
@@ -36,7 +36,7 @@ test('FIN01: fila HTTP autenticada, escopo, liberação, filtros e paginação S
   await ageReleaseFixture(db,a.ContratacaoId,b.ContratacaoId);
   a=await change(a,'conferir',{});
   b=await change(b,'horarios',{entradaReal:b.DataServico+'T08:00',saidaReal:b.DataServico+'T10:00',motivo:'Horários reais'});b=await change(b,'conferir',{});
-  for(const cookie of [admin,actors.financeiro.cookie]){const r=await queue(cookie);assert.equal(r.registros.length,2);assert.equal(r.registros[0].Situacao,'AGUARDANDO_PAGAMENTO');assert.equal(r.registros[0].ValorLiberado,'175.25');assert.deepEqual((await queue(cookie)).registros,r.registros);}
+  for(const cookie of [admin,actors.financeiro.cookie,actors.diretor.cookie]){const r=await queue(cookie);assert.equal(r.registros.length,2);assert.equal(r.podeOperar,true);assert.equal(r.podeEmitirRecibo,true);assert.equal(r.registros[0].Situacao,'AGUARDANDO_PAGAMENTO');assert.equal(r.registros[0].ValorLiberado,'175.25');assert.deepEqual((await queue(cookie)).registros,r.registros);}
   const detail='/api/financeiro/contratacoes/';
   const contract=detail+a.ContratacaoId;
   for(const name of ['gestorA','gestorB','coordenador','coordFinanceiro']){
@@ -53,6 +53,8 @@ test('FIN01: fila HTTP autenticada, escopo, liberação, filtros e paginação S
   await call(detail+open.ContratacaoId,admin,undefined,404);
   const d=(await call(detail+b.ContratacaoId,actors.financeiro.cookie)).data;
   assert.equal(d.registro.LiberadoPor,'Admin teste');assert.equal(d.podeOperar,true);assert.equal(d.registro.Cidade,'Santos');
+  assert.deepEqual((await call(detail+b.ContratacaoId,actors.diretor.cookie)).data,d);
+  assert.deepEqual((await call('/api/financeiro/extrato',actors.diretor.cookie)).data,(await call('/api/financeiro/extrato',actors.financeiro.cookie)).data);
   assert.equal((await queue(admin,`?depositoId=2&prestadorId=1&inicio=2026-11-02&fim=2026-11-02&numero=${b.Numero}&situacao=AGUARDANDO_PAGAMENTO`)).registros.length,1);
   for(const state of ['RECIBO_GERADO','PAGO'])assert.equal((await queue(admin,'?situacao='+state)).registros.length,0);
   for(const q of ['?inicio=2026-02-30','?inicio=2026-11-03&fim=2026-11-01','?situacao=ABERTO','?depositoId=2%20OR%201=1','?cursor=bad','?numero=1&numero=2'])await call('/api/financeiro/contratacoes'+q,admin,undefined,400);
@@ -75,6 +77,7 @@ test('FIN01: fila HTTP autenticada, escopo, liberação, filtros e paginação S
   const expected=[...all].sort((a,b)=>Number(a.Numero)-Number(b.Numero)||Number(a.ContratacaoId)-Number(b.ContratacaoId));
   assert.deepEqual(all.map(r=>String(r.ContratacaoId)),expected.map(r=>String(r.ContratacaoId)),'fila deve seguir número crescente, com desempate por ID');
   assert.deepEqual((await exportData(cfg,actors.financeiro.id)).registros.map(r=>String(r.ContratacaoId)),expected.map(r=>String(r.ContratacaoId)));
+  assert.deepEqual((await exportData(cfg,actors.diretor.id)).registros.map(r=>String(r.ContratacaoId)),expected.map(r=>String(r.ContratacaoId)));
   await db.query(`UPDATE Seguranca.Usuario SET Ativo=0 WHERE UsuarioId=${actors.financeiro.id}`);await call('/api/financeiro/contratacoes',actors.financeiro.cookie,undefined,401);
  }finally{
   if(server)await new Promise(r=>server.close(r));if(db)await db.close();

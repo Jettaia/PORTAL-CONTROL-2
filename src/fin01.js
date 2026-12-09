@@ -46,7 +46,7 @@ export async function list(cfg,actor,q={}){
  const predicates=filters(q);return financeTransaction(cfg,actor,async(db,user)=>{
   const rows=await db.query(`SELECT TOP(101) ${columns} FROM Operacao.Contratacao c${joins} WHERE ${[eligible,scope(actor,user),...predicates].join(' AND ')} ORDER BY c.Numero,c.ContratacaoId`);
   const registros=rows.slice(0,100),last=registros.at(-1);
-  return {registros,proximaPagina:rows.length>100?Buffer.from(JSON.stringify(['numero',String(last.Numero),String(last.ContratacaoId)])).toString('base64url'):null,podeOperar:user.admin||user.finance,podeEmitirRecibo:canIssueReceipt(user)};
+  return {registros,proximaPagina:rows.length>100?Buffer.from(JSON.stringify(['numero',String(last.Numero),String(last.ContratacaoId)])).toString('base64url'):null,podeOperar:canIssueReceipt(user),podeEmitirRecibo:canIssueReceipt(user)};
  });
 }
 // A single consistent read uses the same eligibility, access and ordering as the queue.
@@ -77,11 +77,11 @@ export async function detail(cfg,actor,key){id(key);return financeTransaction(cf
  CONVERT(varchar(16),c.EntradaReal,126) EntradaReal,CONVERT(varchar(16),c.SaidaReal,126) SaidaReal,
  c.EntradaOrigem,c.SaidaOrigem,c.CriadoPor,CONVERT(varchar(27),c.CriadoEmUtc,126) CriadoEmUtc
  FROM Operacao.Contratacao c${joins} WHERE c.ContratacaoId=${id(key)} AND ${eligible} AND ${scope(actor,user)}`))[0];
- if(!registro)fail('CONTRATACAO_INDISPONIVEL',404);return {registro,podeOperar:user.admin||user.finance,podeEmitirRecibo:canIssueReceipt(user)};
+ if(!registro)fail('CONTRATACAO_INDISPONIVEL',404);return {registro,podeOperar:canIssueReceipt(user),podeEmitirRecibo:canIssueReceipt(user)};
 });}
 export async function catalog(cfg,actor){return financeTransaction(cfg,actor,async(db,user)=>{
  const where=`${eligible} AND ${scope(actor,user)}`;
- return {podeOperar:user.admin||user.finance,podeEmitirRecibo:canIssueReceipt(user),
+ return {podeOperar:canIssueReceipt(user),podeEmitirRecibo:canIssueReceipt(user),
   depositos:await db.query(`SELECT DISTINCT d.DepositoId,d.Nome,d.CentroCusto FROM Operacao.Contratacao c JOIN Cadastro.Deposito d ON d.DepositoId=c.DepositoId WHERE ${where} ORDER BY d.Nome,d.DepositoId`),
   prestadores:await db.query(`SELECT DISTINCT p.PrestadorId,p.Nome FROM Operacao.Contratacao c JOIN Cadastro.Prestador p ON p.PrestadorId=c.PrestadorId WHERE ${where} ORDER BY p.Nome,p.PrestadorId`)};
 });}

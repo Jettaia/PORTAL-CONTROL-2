@@ -64,7 +64,7 @@ app.use((req,res,next)=>{res.set('Cache-Control','no-store');next();});
 function financeSession(req,res,next){
  return session(req,res,()=>{
   const {perfil,funcoes=[]}=req.user,roles=[perfil,...funcoes];
-  if(perfil==='ADMIN'||roles.includes('FINANCEIRO')&&!roles.some(role=>['DIRETOR','COORDENADOR','GESTOR'].includes(role)))return next();
+  if(perfil==='ADMIN'||roles.includes('DIRETOR')||roles.includes('FINANCEIRO')&&!roles.some(role=>['COORDENADOR','GESTOR'].includes(role)))return next();
   return res.status(403).json({erro:'PERMISSAO_NEGADA'});
  });
 }

@@ -43,7 +43,7 @@ test('FIN03: baixa/anexos/correções HTTP, rollback, concorrência, versão e a
   };
   const login=async email=>(await call('/api/auth/login',null,{email,senha:password})).cookie;
   const admin=await login('admin@example.test'),actors={};
-  for(const [name,role,depots] of [['gestorA','GESTOR',[1]],['gestorB','GESTOR',[2]],['financeiro','FINANCEIRO',[]]]){
+  for(const [name,role,depots] of [['gestorA','GESTOR',[1]],['gestorB','GESTOR',[2]],['financeiro','FINANCEIRO',[]],['diretor','DIRETOR',[2]]]){
    const r=await call('/api/pc01/usuarios',admin,{nome:name,email:name+'@example.test',funcoes:[role],depositos:depots,ativo:true,senha:password},201);actors[name]={id:r.data.usuarioId,cookie:await login(name+'@example.test')};
   }
   const create=async(depot,day,release=true)=>{let c=(await call('/api/pc04/contratacoes',admin,{depositoId:depot,prestadorId:1,tipoServicoId:1,gestorId:1,dataServico:day,inicioPrevisto:day+'T08:00',fimPrevisto:day+'T12:00',valor:'175.25',motivo:'Contratação retroativa para teste'},201)).data.resultado;if(release){c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/horarios`,admin,{versao:Number(c.Versao),entradaReal:day+'T08:00',saidaReal:day+'T10:00',motivo:'Dados reais'})).data.resultado;await ageReleaseFixture(db,c.ContratacaoId);c=(await call(`/api/pc04/contratacoes/${c.ContratacaoId}/conferir`,admin,{versao:Number(c.Versao)})).data.resultado;}return c;};
@@ -145,12 +145,12 @@ test('FIN03: baixa/anexos/correções HTTP, rollback, concorrência, versão e a
   await db.query("CREATE TRIGGER Seguranca.Fin03CorrectionFail ON Seguranca.Auditoria AFTER INSERT AS BEGIN IF EXISTS(SELECT 1 FROM inserted WHERE Acao IN(N'FIN03_SUBSTITUIR',N'FIN03_DESFAZER')) THROW 55997,N'Falha correção',1;END");
   await call(root(a)+'/pagamento/anexo',admin,{...cas,arquivo:file('rollback')},503);await call(root(a)+'/pagamento/desfazer',admin,{...cas,motivo:'rollback'},503);assert.equal(Number((await db.query(`SELECT COUNT(*) N FROM Financeiro.ContratacaoAnexo WHERE ContratacaoId=${a.ContratacaoId}`))[0].N),1);assert.equal((await call(root(a),admin)).data.registro.Situacao,'PAGO');await db.query('DROP TRIGGER Seguranca.Fin03CorrectionFail');
   await call(`/api/pc04/contratacoes/${a.ContratacaoId}/cancelar`,admin,{versao:Number(a.Versao),motivo:'Não pode apagar paga'},409);
-  const exchanged=(await call(root(a)+'/pagamento/anexo',actors.financeiro.cookie,{...cas,arquivo:file('corrected')})).data;
+  const exchanged=(await call(root(a)+'/pagamento/anexo',actors.diretor.cookie,{...cas,arquivo:file('corrected')})).data;
   assert.equal(String(exchanged.pagamento.BaixaId),String(payment.BaixaId));assert.equal(exchanged.anexos.length,2);assert.notEqual(String(exchanged.pagamento.AnexoId),String(anexo.AnexoId));
   await call(root(a)+'/pagamento/desfazer',admin,{...cas,motivo:'stale'},409);
   assert.equal((await call(signedReceipt,admin)).data,Buffer.from(file('corrected').conteudoBase64,'base64').toString());
   assert.equal((await call(download,admin)).data,original.data);
-  const undone=(await call(root(a)+'/pagamento/desfazer',admin,{baixaId:payment.BaixaId,anexoId:exchanged.pagamento.AnexoId,motivo:'Confirmação indevida'})).data;
+  const undone=(await call(root(a)+'/pagamento/desfazer',actors.diretor.cookie,{baixaId:payment.BaixaId,anexoId:exchanged.pagamento.AnexoId,motivo:'Confirmação indevida'})).data;assert.equal(undone.podeOperar,true);
   assert.equal(undone.pagamento,null);assert.equal((await call(root(a),admin)).data.registro.Situacao,'RECIBO_GERADO');assert.equal((await db.query(`SELECT PagoEmUtc FROM Operacao.Contratacao WHERE ContratacaoId=${a.ContratacaoId}`))[0].PagoEmUtc,null);assert.ok(undone.historico.some(e=>e.Acao==='FIN03_DESFAZER'));
   assert.equal((await operational(a)).Situacao,'LIBERADA');
   assert.deepEqual(await bySituation('PAGO'),[]);
