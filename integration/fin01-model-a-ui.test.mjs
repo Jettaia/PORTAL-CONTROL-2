@@ -37,6 +37,15 @@ test('FIN01 modelo A: filtros automáticos, toolbar real, recibo oficial, modal 
  for(const [name,value]of [['depositoId','1'],['prestadorId','2'],['inicio','2026-11-01'],['fim','2026-11-12']]){const count=requests.length,response=page.waitForResponse(r=>new URL(r.url()).searchParams.get(name)===value);const input=page.locator(`[name=${name}]`);if(name.endsWith('Id'))await input.selectOption(value);else await input.fill(value);await response;assert.ok(requests.length>count);assert.equal(requests.at(-1).searchParams.get(name),value);}
  await page.locator('[name=numero]').fill('102');await page.waitForResponse(r=>new URL(r.url()).searchParams.get('numero')==='102');
  const toolbar=page.locator('.fin01-toolbar');assert.ok(await toolbar.getByRole('button',{name:'Importar recibos assinados',exact:true}).isVisible());assert.ok(await toolbar.getByRole('button',{name:'Gerar recibos do período',exact:true}).isVisible());
+ await page.getByRole('checkbox',{name:'Selecionar contratação 102',exact:true}).check();
+ for(const width of [390,320]){
+  await page.setViewportSize({width,height:844});
+  const selectionButton=toolbar.getByRole('button',{name:'Gerar recibos selecionados (1)',exact:true});
+  assert.ok(await selectionButton.evaluate(node=>node.scrollWidth<=node.clientWidth+1),'O texto do botão cabe na barra com todas as ações em '+width+' px');
+  await toolbar.getByText(/^Valor selecionado/).waitFor();
+ }
+ await page.getByRole('checkbox',{name:'Selecionar contratação 102',exact:true}).uncheck();
+ await page.setViewportSize({width:1531,height:764});
  const link=page.getByRole('link',{name:'Abrir recibo da contratação 102'});assert.equal(await link.getAttribute('href'),'/api/financeiro/contratacoes/2/recibo/impressao');
  await page.getByRole('button',{name:'Detalhes da contratação 102',exact:true}).click();await page.locator('#fin01DetailDialog[open]').waitFor();await page.locator('#fin01Detail').getByText('Gestor responsável',{exact:true}).first().waitFor();await page.locator('.fin03-payment').getByRole('heading',{name:'Pagamento e evidências',exact:true}).waitFor();
  const evidence='artifacts/financeiro-fixed-'+Date.now();fs.mkdirSync(evidence,{recursive:true});const modal=page.locator('#fin01DetailDialog');

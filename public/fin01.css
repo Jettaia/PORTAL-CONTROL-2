@@ -109,4 +109,11 @@
 #fin01Page.fin01-model-a .fin01-queue .fin01-select-cell{width:44px;min-width:44px;padding:10px;text-align:center}
 #fin01Page.fin01-model-a .fin01-select-cell input[type=checkbox]{appearance:auto;display:inline-block;position:static;width:18px;height:18px;min-height:18px;margin:0;padding:0;accent-color:#e97808;cursor:pointer;vertical-align:middle}
 #fin01Page.fin01-model-a .fin01-queue tr.fin01-selected{background:#fff3e5}
-#fin01Page.fin01-model-a #fin02SelectedStart{order:2}
+#fin01Page.fin01-model-a #fin01SelectionActions{order:2;display:flex;align-items:center;gap:10px;min-width:0;max-width:100%}
+#fin01Page.fin01-model-a #fin01SelectionActions button{min-width:0}
+#fin01Page.fin01-model-a .fin01-toolbar-selected-total{color:#506780;font-size:12px;line-height:1.35;white-space:nowrap}
+#fin01Page.fin01-model-a .fin01-toolbar-selected-total b{display:block;color:#113d68;font-size:15px}
+@media(max-width:760px){
+ #fin01Page.fin01-model-a #fin01SelectionActions{flex:1 1 150px}
+ #fin01Page.fin01-model-a #fin01SelectionActions:has(.fin01-toolbar-selected-total:not([hidden])){flex-basis:100%}
+}
