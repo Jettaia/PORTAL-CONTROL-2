@@ -114,10 +114,13 @@ test('Diretor supervisiona todos os depósitos e só Coordenador pede liberaçã
   const managerDetail=(await call(later.path,manager.cookie)).data;
   assert.equal(managerDetail.podeOperar,true);
   assert.equal(managerDetail.podeLiberar,false);
+  assert.equal(managerDetail.registro.Situacao,'ABERTA');
+  assert.equal((await call(later.path,coordinator.cookie)).data.registro.Situacao,'ABERTA');
+  assert.equal((await call(later.path,director.cookie)).data.registro.Situacao,'PRONTAS_PARA_LIBERAR');
   assert.equal((await call('/api/pc04/catalogo',manager.cookie)).data.podeLiberar,false);
   assert.equal((await call('/api/pc04/contratacoes',manager.cookie)).data.podeLiberar,false);
   const ready=(await call('/api/pc04/contratacoes?situacao=PRONTAS_PARA_LIBERAR',director.cookie)).data.registros;
-  assert.ok(ready.some(row=>String(row.ContratacaoId)===String(logged.ContratacaoId)));
+  assert.equal(ready.find(row=>String(row.ContratacaoId)===String(logged.ContratacaoId))?.Situacao,'PRONTAS_PARA_LIBERAR');
   const coordinatorReady=(await call('/api/pc04/contratacoes?situacao=PRONTAS_PARA_LIBERAR',coordinator.cookie)).data.registros;
   assert.ok(!coordinatorReady.some(row=>String(row.ContratacaoId)===String(logged.ContratacaoId)));
   assert.equal((await call(later.path+'/conferir',director.cookie,{versao:currentVersion})).data.resultado.Status,'LIBERADA');
@@ -133,6 +136,7 @@ test('Diretor supervisiona todos os depósitos e só Coordenador pede liberaçã
   const matured=await create(5);
   const maturedReady=(await call(matured.path+'/horarios',coordinator.cookie,{versao:Number(matured.contract.Versao),entradaReal:matured.day+'T08:00',saidaReal:matured.day+'T14:00',motivo:'Registro conferido'})).data.resultado;
   await db.query(`UPDATE Operacao.Contratacao SET CriadoEmUtc=DATEADD(hour,-5,SYSUTCDATETIME()) WHERE ContratacaoId=${maturedReady.ContratacaoId}`);
+  assert.equal((await call(matured.path,coordinator.cookie)).data.registro.Situacao,'PRONTAS_PARA_LIBERAR');
   const coordinatorRelease=(await call(matured.path+'/conferir',coordinator.cookie,{versao:Number(maturedReady.Versao)})).data.resultado;
   assert.equal(coordinatorRelease.Status,'LIBERADA');
   assert.equal(Number(coordinatorRelease.ConferidoPor),coordinator.id);

@@ -95,12 +95,12 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  assert.equal(await release.isDisabled(),true);
  assert.equal(await selectAll.evaluate(input=>input.indeterminate),false);
  const situation=page.getByRole('combobox',{name:'Filtrar por Situação'});
- await situation.getByRole('option',{name:'Prontas para liberar',exact:true}).waitFor({state:'attached'});
+ await situation.getByRole('option',{name:'Pronta para liberar',exact:true}).waitFor({state:'attached'});
  const filtered=page.waitForResponse(r=>{
   const url=new URL(r.url());
   return url.pathname==='/api/pc04/contratacoes'&&url.searchParams.get('situacao')==='PRONTAS_PARA_LIBERAR'&&url.searchParams.get('prestador')==='Prestador';
  });
- await situation.selectOption({label:'Prontas para liberar'});
+ await situation.selectOption({label:'Pronta para liberar'});
  await filtered;
  await checkbox(3).waitFor({state:'detached'});
  assert.equal(await checkbox(4).count(),0);
@@ -155,18 +155,24 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  await page.getByText('Consulta financeira: somente contratações liberadas.').waitFor();
  assert.equal(await release.count(),0);
  assert.equal(await selectAll.count(),0);
- assert.equal(await situation.getByRole('option',{name:'Prontas para liberar',exact:true}).count(),0);
+ assert.equal(await situation.getByRole('option',{name:'Pronta para liberar',exact:true}).count(),0);
  assert.equal(await checkbox(2).count(),0);
 
- operational=true;manager=true;rows[0].Status='ABERTA';rows[0].PrazoMinimoCumprido=1;
+ operational=true;manager=true;rows[0].Status='ABERTA';rows[0].PrazoMinimoCumprido=1;rows[0].Situacao='PRONTAS_PARA_LIBERAR';
  await page.goto(url.replace('/#','/?consulta=gestor#'));
  await page.getByRole('button',{name:'Nova contratação',exact:true}).waitFor();
  assert.equal(await release.count(),0);
  assert.equal(await selectAll.count(),0);
- assert.equal(await situation.getByRole('option',{name:'Prontas para liberar',exact:true}).count(),0);
+ await page.getByRole('row').filter({has:page.getByRole('button',{name:'Prestador 1',exact:true})}).getByText('Pronta para liberar',{exact:true}).waitFor();
+ const readyCount=page.locator('.pc04-page-counts button').filter({hasText:'Prontas para liberar'});
+ assert.equal(await readyCount.locator('b').innerText(),'1');
+ await readyCount.click();
+ await page.waitForFunction(()=>document.querySelector('[data-pc04-filter=situacao]')?.value==='PRONTAS_PARA_LIBERAR');
+ await situation.getByRole('option',{name:'Pronta para liberar',exact:true}).waitFor({state:'attached'});
  await page.getByRole('button',{name:'Prestador 1',exact:true}).click();
  const managerDetail=page.getByRole('dialog',{name:'Contratação #1'});
  await managerDetail.getByRole('tab',{name:'Valor',exact:true}).waitFor();
+ await managerDetail.locator('.pc04-dialog-header').getByText('Pronta para liberar',{exact:true}).waitFor();
  assert.equal(await managerDetail.getByRole('button',{name:'Conferir e liberar para pagamento',exact:true}).count(),0);
  await managerDetail.getByRole('tab',{name:'Valor',exact:true}).click();
  assert.ok(await managerDetail.getByRole('button',{name:'Revisar valor',exact:true}).isEnabled());

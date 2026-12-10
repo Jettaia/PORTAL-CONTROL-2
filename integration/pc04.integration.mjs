@@ -99,6 +99,7 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
   row=(await expectStatus(await post(owner,'/'+id+'/horarios',{versao:Number(row.Versao),entradaReal:serviceDay+'T22:00',saidaReal:nextDay+'T03:00',motivo:'Registro esquecido'}),200)).resultado;
   assert.equal(row.Valor,'125.50');assert.equal(row.EntradaReal,null);assert.equal(row.HorarioSolicitado,true);
   assert.deepEqual(await readyIds(owner),[]);
+  assert.equal((await detail(owner)).registro.Situacao,'ABERTA');
   await expectStatus(await post(admin,'/'+id+'/conferir',{versao:Number(row.Versao)}),409);
   await expectStatus(await post(owner,'/'+id+'/horarios/'+row.HorarioPendenteId+'/decidir',{versao:Number(row.Versao),aprovar:true}),403);
   await expectStatus(await post(owner,'/'+id+'/previstos',{versao:Number(row.Versao),...planned}),409);
@@ -112,8 +113,17 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
   assert.deepEqual(await readyIds(owner,{inicio:nextDay}),[]);
   assert.deepEqual(await readyIds(other),[String(otherRow.ContratacaoId)]);
   assert.deepEqual(await readyIds(finance),[]);
+  const visible=(await expectStatus(await call(root,{cookie:owner}),200)).registros;
+  const visibleReady=visible.find(record=>String(record.ContratacaoId)===String(id));
+  assert.equal(visibleReady.Status,'ABERTA');
+  assert.equal(visibleReady.Situacao,readyFilter);
+  assert.ok(!visible.some(record=>String(record.ContratacaoId)===String(otherRow.ContratacaoId)));
+  const openRows=(await expectStatus(await call(root+'?situacao=ABERTA',{cookie:owner}),200)).registros;
+  assert.ok(!openRows.some(record=>String(record.ContratacaoId)===String(id)));
+  assert.equal((await detail(owner)).registro.Situacao,readyFilter);
   const exported=await exportContracts(cfg,Number(row.GestorResponsavelId),{situacao:readyFilter,...readyScope});
   assert.deepEqual(exported.registros.map(record=>String(record.ContratacaoId)),[String(id)]);
+  assert.equal(exported.registros[0].Status,'Pronta para liberar');
   assert.match(exported.filtrosTexto,/Prontas para liberar/);
   await expectStatus(await post(owner,'/'+id+'/previstos',{versao:Number(row.Versao),...planned}),409);
   assert.equal((await detail(owner)).registro.DataServico,serviceDay);
@@ -128,6 +138,7 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
   row=(await expectStatus(await post(admin,'/'+id+'/conferir',{versao:reviewedVersion}),200)).resultado;
   assert.equal(row.Status,'LIBERADA');assert.equal(row.ValorLiberado,row.Valor);assert.ok(row.LiberadoEmUtc);assert.equal(row.DataServico,body.inicioPrevisto.slice(0,10));assert.equal(Number(row.LiberacaoBloqueada),1);
   assert.deepEqual(await readyIds(owner),[]);
+  assert.equal((await detail(owner)).registro.Situacao,'LIBERADA');
   await expectStatus(await post(admin,'/'+id+'/conferir',{versao:reviewedVersion}),409);
   assert.equal((await detail(finance)).registro.Status,'LIBERADA');
   for(const cookie of [owner,admin]){
