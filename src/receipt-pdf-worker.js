@@ -26,7 +26,7 @@ try{
  const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
  const task=getDocument({data:new Uint8Array(input.bytes),isEvalSupported:false,stopAtErrors:true,maxImageSize:25000000,useSystemFonts:true,disableFontFace:true});
  const doc=await task.promise;
- if(doc.numPages<1||doc.numPages>100)throw Error('PDF_LIMITE_100_PAGINAS');
+ if(doc.numPages<1||doc.numPages>(input.limits?.maxPages??100))throw Error('PDF_LIMITE_100_PAGINAS');
  const paginas=[];let size=0;
  for(let i=1;i<=doc.numPages;i++){
   const page=await doc.getPage(i),base=page.getViewport({scale:1}),scale=Math.min(1.8,2400/Math.max(base.width,base.height));
@@ -34,7 +34,7 @@ try{
   const viewport=page.getViewport({scale}),canvas=createCanvas(Math.ceil(viewport.width),Math.ceil(viewport.height)),ctx=canvas.getContext('2d');
   await page.render({canvasContext:ctx,viewport}).promise;
   const pixels=ctx.getImageData(0,0,canvas.width,canvas.height),qr=jsQR(pixels.data,canvas.width,canvas.height,{inversionAttempts:'attemptBoth'}),png=canvas.toBuffer('image/png');
-  size+=png.length;if(size>200*1024*1024)throw Error('PDF_IMAGENS_MUITO_GRANDES');
+  size+=png.length;if(size>(input.limits?.maxImageBytes??200*1024*1024))throw Error('PDF_IMAGENS_MUITO_GRANDES');
   let text=(await page.getTextContent()).items.map(x=>x.str).join(' '),origem='TEXTO',identity={};
   const match=qr?.data.match(/^JC1:([1-9]\d*):([1-9]\d*)$/);
   if(match){identity={contratacaoId:match[1],versao:match[2]};origem='QR';}
