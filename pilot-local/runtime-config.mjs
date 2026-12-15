@@ -28,6 +28,16 @@ export async function directorReleaseReady(db){
 export async function assertDirectorReleaseReady(cfg,db){
  if(cfg.pc04&&!await directorReleaseReady(db))throw Error('Liberação antecipada pendente: aplique as migrações 52 e 53 antes de iniciar o portal.');
 }
+export async function overnightEntryReady(db){
+ const [row]=await db.query(`SELECT 1 Pronto FROM sys.check_constraints
+  WHERE parent_object_id=OBJECT_ID(N'Operacao.Contratacao') AND name=N'CK_PC04_Real_Overnight'
+  AND is_disabled=0 AND is_not_trusted=0
+  AND OBJECT_ID(N'Operacao.CK_PC04_Real',N'C') IS NULL`);
+ return Number(row?.Pronto)===1;
+}
+export async function assertOvernightEntryReady(cfg,db){
+ if(cfg.pc04&&!await overnightEntryReady(db))throw Error('Entrada após meia-noite pendente: aplique a migração 54 antes de iniciar o portal.');
+}
 export async function assertContractExclusionReady(cfg,db){
  if(!cfg.pc04)return;
  const row=(await db.query("SELECT CASE WHEN OBJECT_ID(N'Operacao.ContratacaoExclusaoSolicitacao',N'U') IS NOT NULL AND OBJECT_ID(N'Operacao.ContratacaoNumeroExcluido',N'U') IS NOT NULL THEN 1 ELSE 0 END Pronto"))[0];

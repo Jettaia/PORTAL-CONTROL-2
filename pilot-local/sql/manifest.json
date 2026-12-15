@@ -1,5 +1,5 @@
 {
-  "version": "1.32.0-early-release-outcome",
+  "version": "1.33.0-overnight-entry",
   "purpose": "PILOTO_LOCAL_FINANCEIRO_CONTRATACOES",
   "files": [
     {
@@ -286,6 +286,11 @@
       "file": "53-early-release-outcome.sql",
       "source": "pilot-local/early-release-outcome.sql",
       "sha256": "9cf36711de4e18d13f1bb24a3c906b6c3409bf0b8164d9e4137ef04c68d08cf2"
+    },
+    {
+      "file": "54-pc05-overnight-entry.sql",
+      "source": "pilot-local/pc05-overnight-entry.sql",
+      "sha256": "ef2e5c46eee87508133b642cfd93383ca6b2a99d1f5239581a6c880aede4b550"
     }
   ]
 }

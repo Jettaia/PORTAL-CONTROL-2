@@ -18,9 +18,17 @@ function timestamp(value){
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value))fail('HORARIO_INVALIDO');
  date(value.slice(0,10));return value;
 }
-function period(start,end,serviceDate){
+function period(start,end,serviceDate,allowNextDayStart=false){
  timestamp(start);timestamp(end);if(end<=start)fail('PERIODO_INVALIDO');
- if(serviceDate){const next=new Date(serviceDate+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);if(!start.startsWith(serviceDate+'T')||end.slice(0,10)>next.toISOString().slice(0,10))fail('PERIODO_INVALIDO');}
+ if(serviceDate){
+  const next=new Date(serviceDate+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);
+  const nextDay=next.toISOString().slice(0,10),startDay=start.slice(0,10);
+  if((startDay!==serviceDate&&!(allowNextDayStart&&startDay===nextDay))||end.slice(0,10)>nextDay)fail('PERIODO_INVALIDO');
+ }
+}
+function actualPeriod(start,end,contract){
+ // A recorded entry stays valid for correcting the exit after planned hours are edited.
+ period(start,end,contract.DataServico,start<=contract.FimPrevisto||start===contract.EntradaReal);
 }
 function reason(value,error='MOTIVO_OBRIGATORIO'){if(typeof value!=='string'||!value.trim()||value.trim().length>800)fail(error);return value.trim();}
 function retroactiveReason(user,serviceDate,motivo,previousDate){
@@ -278,7 +286,7 @@ export async function change(cfg,actor,token,id,action,body){
    motivo=retroactiveReason(user,serviceDate,body.motivo,previous.DataServico);
    set=`DataServico='${serviceDate}',InicioPrevisto='${body.inicioPrevisto}:00',FimPrevisto='${body.fimPrevisto}:00'`;
   }else if(action==='horarios'){
-   period(body.entradaReal,body.saidaReal,previous.DataServico);
+   actualPeriod(body.entradaReal,body.saidaReal,previous);
    if(!user.admin&&!user.coordinator){
     const request=(await db.query(`INSERT Operacao.ContratacaoHorarioSolicitacao(ContratacaoId,EntradaReal,SaidaReal,Motivo,SolicitanteId) OUTPUT inserted.SolicitacaoId VALUES(${identifier(id)},'${body.entradaReal}:00','${body.saidaReal}:00',${s(why,800)},${identifier(actor)})`))[0];
     if(!request)throw Error('Solicitacao nao persistida');
@@ -375,7 +383,7 @@ export async function decideHours(cfg,actor,token,id,requestId,body){
   if(previous.Status!=='ABERTA'||previous.PagoEmUtc)fail('CONTRATACAO_FECHADA',409);
   const request=(await db.query(`SELECT SolicitacaoId,SolicitanteId,Motivo,CONVERT(varchar(16),EntradaReal,126) EntradaReal,CONVERT(varchar(16),SaidaReal,126) SaidaReal FROM Operacao.ContratacaoHorarioSolicitacao WITH(UPDLOCK,HOLDLOCK) WHERE SolicitacaoId=${identifier(requestId)} AND ContratacaoId=${identifier(id)} AND Status='PENDENTE'`))[0];
   if(!request)fail('SOLICITACAO_INDISPONIVEL',409);
-  period(request.EntradaReal,request.SaidaReal,previous.DataServico);
+  actualPeriod(request.EntradaReal,request.SaidaReal,previous);
   await db.query(`UPDATE Operacao.ContratacaoHorarioSolicitacao SET Status='${body.aprovar?'APROVADA':'NEGADA'}',DecididoPor=${identifier(actor)},DecididoEmUtc=SYSUTCDATETIME() WHERE SolicitacaoId=${identifier(requestId)} AND ContratacaoId=${identifier(id)} AND Status='PENDENTE'`);
   await db.query(`UPDATE Operacao.Contratacao SET ${body.aprovar?`EntradaReal='${request.EntradaReal}:00',SaidaReal='${request.SaidaReal}:00',EntradaOrigem='MANUAL',SaidaOrigem='MANUAL',`:''}Versao=Versao+1 WHERE ContratacaoId=${identifier(id)} AND Versao=${body.versao}`);
   if(cfg.pc05&&body.aprovar)await invalidateTokens(db,id);

@@ -214,17 +214,24 @@ async function consumePoint(cfg,raw,body,byDepotLink){
    const previous=(await db.query(`SELECT TOP(1) JSON_VALUE(a.DetalhesJson,'$.codigoHash') CodigoHash FROM Seguranca.Auditoria a WITH(HOLDLOCK) WHERE a.Entidade=N'${entity}' AND a.EntidadeId=${pointId} AND a.Acao=N'PC05_APONTAR' AND JSON_VALUE(a.DetalhesJson,'$.requisicaoId')=${s(body.requisicaoId,36)}`))[0];
    if(previous)return previous.CodigoHash===codigoHash?accepted:deny();
   }
-  const day=now.AgoraLocal.slice(0,10),local=s(now.AgoraLocal,30);
-  const matches=await db.query(`SELECT TOP(2) c.ContratacaoId,c.DepositoId,c.Status,c.PagoEmUtc,c.Versao,c.LiberacaoBloqueada,CONVERT(varchar(10),c.DataServico,23) DataServico,CONVERT(varchar(19),c.EntradaReal,126) EntradaReal,CONVERT(varchar(19),c.SaidaReal,126) SaidaReal FROM Operacao.Contratacao c WITH(UPDLOCK,HOLDLOCK) JOIN Cadastro.Prestador p ON p.PrestadorId=c.PrestadorId WHERE LEFT(REPLACE(REPLACE(REPLACE(p.CPF,'.',''),'-',''),' ',''),4)=${s(body.codigo,4)} AND LEN(REPLACE(REPLACE(REPLACE(p.CPF,'.',''),'-',''),' ',''))=11 AND c.Status='ABERTA' AND c.PagoEmUtc IS NULL AND c.LiberacaoBloqueada=0 AND c.SaidaReal IS NULL AND ((c.EntradaReal IS NULL AND c.DataServico=${s(day,10)}) OR (c.EntradaReal IS NOT NULL AND c.DataServico BETWEEN DATEADD(day,-1,CONVERT(date,${s(day,10)})) AND CONVERT(date,${s(day,10)}) AND c.EntradaReal<=CONVERT(datetime2(0),${local},126))) AND ${pointScope} AND ${issuerDepotScope(id(t.EmissorId))} AND NOT EXISTS(SELECT 1 FROM Operacao.ContratacaoHorarioSolicitacao hs WITH(HOLDLOCK) WHERE hs.ContratacaoId=c.ContratacaoId AND hs.Status='PENDENTE') ORDER BY c.ContratacaoId`);
+  const local=`CONVERT(datetime2(0),${s(now.AgoraLocal,30)},126)`,day=`CONVERT(date,${local})`;
+  const cpf="REPLACE(REPLACE(REPLACE(p.CPF,'.',''),'-',''),' ','')";
+  const matches=await db.query(`SELECT TOP(2) c.ContratacaoId,c.Status,c.PagoEmUtc,c.LiberacaoBloqueada,
+   CONVERT(varchar(19),c.EntradaReal,126) EntradaReal
+   FROM Operacao.Contratacao c WITH(UPDLOCK,HOLDLOCK) JOIN Cadastro.Prestador p ON p.PrestadorId=c.PrestadorId
+   WHERE LEFT(${cpf},4)=${s(body.codigo,4)} AND LEN(${cpf})=11
+   AND c.Status='ABERTA' AND c.PagoEmUtc IS NULL AND c.LiberacaoBloqueada=0 AND c.SaidaReal IS NULL
+   AND c.DataServico BETWEEN DATEADD(day,-1,${day}) AND ${day}
+   AND ((c.EntradaReal IS NULL AND (c.DataServico=${day} OR c.FimPrevisto>=${local})) OR c.EntradaReal<=${local})
+   AND ${pointScope} AND ${issuerDepotScope(id(t.EmissorId))}
+   AND NOT EXISTS(SELECT 1 FROM Operacao.ContratacaoHorarioSolicitacao hs WITH(HOLDLOCK) WHERE hs.ContratacaoId=c.ContratacaoId AND hs.Status='PENDENTE')
+   ORDER BY c.ContratacaoId`);
   // A shared prefix never chooses a person arbitrarily or creates another code.
   if(matches.length!==1)return deny();const r=matches[0];open(r);
-  if(r.SaidaReal)return deny();
   const entry=!r.EntradaReal,field=entry?'Entrada':'Saida',tipo=entry?'ENTRADA':'SAIDA';
-  const next=new Date(r.DataServico+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);
-  if(entry?day!==r.DataServico:now.AgoraLocal<r.EntradaReal||day>next.toISOString().slice(0,10))fail('HORARIO_FORA_DO_SERVICO',409);
   // A rapid second submission (including from another tablet) confirms the entry.
   if(!entry&&Date.parse(utc(now.AgoraLocal))-Date.parse(utc(r.EntradaReal))<10000){if(body.requisicaoId)await auditPoint();return accepted;}
-  await db.query(`UPDATE Operacao.Contratacao SET ${field}Real=CONVERT(datetime2(0),${local},126),${field}Origem='TOKEN',Versao=Versao+1 WHERE ContratacaoId=${id(r.ContratacaoId)}`);
+  await db.query(`UPDATE Operacao.Contratacao SET ${field}Real=${local},${field}Origem='TOKEN',Versao=Versao+1 WHERE ContratacaoId=${id(r.ContratacaoId)}`);
   await event(db,t.EmissorId,r.ContratacaoId,'TOKEN_USAR',{tipo,identificacao:'CPF_FIXO',codigoHash,requisicaoId:body.requisicaoId||null,...(byDepotLink?{depositoId:pointId}:{tabletId:pointId}),habilitadoPor:String(t.EmissorId),instanteUtc:utc(now.AgoraUtc),horarioLocal:now.AgoraLocal});
   if(body.requisicaoId)await auditPoint();
   return accepted;
