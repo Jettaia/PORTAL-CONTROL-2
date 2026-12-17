@@ -15,9 +15,14 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  page.setDefaultTimeout(4000);
  const errors=[],writes=[];
  page.on('pageerror',error=>errors.push(error.message));
- const base={DepositoId:1,Deposito:'Depósito A',DataServico:'2026-12-03',Status:'ABERTA',EntradaReal:'2026-12-03T22:15',SaidaReal:'2026-12-04T06:05',Valor:'0.10',Versao:7};
+ const base={DepositoId:1,Deposito:'Depósito A',DataServico:'2026-12-03',Status:'ABERTA',InicioPrevisto:'2026-12-03T22:00',FimPrevisto:'2026-12-04T06:00',EntradaReal:'2026-12-03T22:15',SaidaReal:'2026-12-04T06:05',Valor:'0.10',Versao:7};
  const rows=[{Valor:'1200.20'},{},{SaidaReal:null},{HorarioPendenteId:8},{Status:'LIBERADA'},{Status:'CANCELADA'},{PagoEmUtc:'2026-12-04T10:00'},{LiberacaoBloqueada:true},{Valor:'0.40'},{},{}]
   .map((overrides,index)=>({...base,ContratacaoId:index+1,Numero:index+1,Prestador:'Prestador '+(index+1),...overrides}));
+ const longMotive='Reforço de pessoal para a segunda equipe de recebimento e conferência. '.repeat(8).trim();
+ Object.assign(rows[0],{MotivoContratacao:longMotive,EntradaOrigem:'TOKEN',SaidaOrigem:'MANUAL',
+  Observacoes:[{tipo:'ENTRADA_JUSTIFICADA',motivo:'A equipe aguardou liberação na portaria.'},{tipo:'HORARIOS',motivo:'A saída foi conferida pela supervisão.'}]});
+ rows[3].Observacoes=[{tipo:'HORARIO_SOL',motivo:'O tablet estava indisponível no encerramento do turno e os horários foram encaminhados para conferência.'}];
+ rows[4].Observacoes=[{tipo:'HORARIO_APROV',motivo:'Horários confirmados.'}];
  let operational=true,manager=false,holdWrite;
  await page.route('**/api/**',async route=>{
   const req=route.request(),url=new URL(req.url());
@@ -32,11 +37,15 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
    const nextPage=url.searchParams.has('antes');
    const situation=url.searchParams.get('situacao');
    const cancelled=situation==='CANCELADA';
+   const ready=situation==='PRONTAS_PARA_LIBERAR';
+   const isReady=row=>[1,2,9,10,11].includes(row.ContratacaoId)&&row.Status==='ABERTA';
    const pageRows=nextPage?rows.slice(10):rows.slice(0,10);
+   const matching=cancelled?rows.filter(row=>row.Status==='CANCELADA'):ready?rows.filter(isReady):rows;
    let records=pageRows;
-   if(cancelled)records=rows.filter(row=>row.Status==='CANCELADA');
-   if(situation==='PRONTAS_PARA_LIBERAR')records=pageRows.filter(row=>[1,2,9,10,11].includes(row.ContratacaoId)&&row.Status==='ABERTA');
-   body={podeOperar:operational,podeLiberar:operational&&!manager,registros:records,proximaPagina:nextPage||cancelled?null:'1'};
+   if(cancelled)records=matching;
+   if(ready)records=pageRows.filter(isReady);
+   const cents=matching.reduce((sum,row)=>sum+Number(row.Valor.replace('.','')),0);
+   body={podeOperar:operational,podeLiberar:operational&&!manager,registros:records,valorTotal:(cents/100).toFixed(2),proximaPagina:nextPage||cancelled?null:'1'};
   }
   if(url.pathname==='/api/pc04/contratacoes/1'&&req.method()==='GET')body={registro:rows[0],podeOperar:operational,podeLiberar:operational&&!manager};
   const match=/^\/api\/pc04\/contratacoes\/(\d+)\/conferir$/.exec(url.pathname);
@@ -57,6 +66,29 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  const selectAll=page.getByRole('columnheader').getByRole('checkbox',{name:'Selecionar todas as contratações elegíveis da página'});
  const release=page.getByRole('button',{name:/Liberar selecionadas para pagamento/});
  await selectAll.waitFor();
+ const total=page.locator('.pc04-query-total');
+ await total.getByText('R$ 1.201,50',{exact:true}).waitFor();
+ assert.equal(await page.getByText('Consulte os serviços e acompanhe cada contratação.',{exact:true}).count(),0);
+ assert.equal(await page.getByText('Serviços contratados, do agendamento à liberação.',{exact:true}).count(),0);
+ const table=page.getByRole('region',{name:'Lista de contratações'});
+ assert.deepEqual(await table.locator('th[data-column]').allTextContents(),['Contratação / prestador','Motivo da contratação','Serviço','Horário trabalhado','Valor (R$)','Observações','Situação','Ações']);
+ const firstContract=table.locator('tr[data-contract="1"]');
+ const motive=firstContract.locator('[data-column=motivo]');
+ const real=firstContract.locator('[data-column=horario]');
+ const observations=firstContract.locator('[data-column=observacoes]');
+ assert.deepEqual(await firstContract.locator('[data-column=servico] > *').allTextContents(),['03/12/2026','22:00 – 06:00']);
+ assert.deepEqual(await real.locator(':scope > *').allTextContents(),['03/12/2026','22:15 – 06:05']);
+ await motive.locator('summary').press('Enter');
+ await motive.getByText(longMotive,{exact:true}).waitFor();
+ await motive.locator('summary').press('Enter');
+ await observations.getByText('Ver 2 observações',{exact:true}).waitFor();
+ assert.equal(await observations.getByText('A saída foi conferida pela supervisão.',{exact:true}).isVisible(),false);
+ await observations.getByText('Ver 2 observações',{exact:true}).click();
+ await observations.getByText('A saída foi conferida pela supervisão.',{exact:true}).waitFor();
+ await observations.locator('summary').press('Enter');
+ await table.locator('tr[data-contract="4"] [data-column=observacoes]').getByText('Ver observação',{exact:true}).waitFor();
+ await table.locator('tr[data-contract="5"] [data-column=observacoes]').getByText('Horários confirmados.',{exact:true}).waitFor();
+ await table.locator('tr[data-contract="3"] [data-column=horario]').getByText('22:15 – —',{exact:true}).waitFor();
  assert.equal(await release.isDisabled(),true);
  await checkbox(1).check();
  assert.equal(await selectAll.evaluate(input=>input.indeterminate),true);
@@ -75,6 +107,7 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  await selectAll.check();
  await page.getByRole('button',{name:'Próxima página'}).click();
  await checkbox(11).waitFor();
+ await total.getByText('R$ 1.201,50',{exact:true}).waitFor();
  assert.equal(await selectAll.isChecked(),false);
  assert.equal(await release.isDisabled(),true);
  await selectAll.check();
@@ -83,6 +116,7 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  await page.getByRole('button',{name:'Primeira página'}).click();
  await page.getByRole('button',{name:/Canceladas/}).click();
  await checkbox(1).waitFor({state:'detached'});
+ await total.getByText('R$ 0,10',{exact:true}).waitFor();
  assert.equal(await selectAll.isDisabled(),true);
  assert.equal(await selectAll.isChecked(),false);
  await page.getByRole('button',{name:/Canceladas/}).click();
@@ -103,6 +137,7 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  await situation.selectOption({label:'Pronta para liberar'});
  await filtered;
  await checkbox(3).waitFor({state:'detached'});
+ await total.getByText('R$ 1.200,90',{exact:true}).waitFor();
  assert.equal(await checkbox(4).count(),0);
  await selectAll.check();
  await checkbox(10).uncheck();

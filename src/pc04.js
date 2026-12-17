@@ -185,13 +185,57 @@ function listFilters(cfg,filters){
  if(filters.inicio?.trim()&&filters.fim?.trim()&&filters.inicio.trim()>filters.fim.trim())fail('PERIODO_FILTRO_INVALIDO');
  return predicates.length?' AND '+predicates.join(' AND '):'';
 }
+const listPointColumns=Object.values(pointTypes).map(({label})=>`,ponto${label}.EventoId Ponto${label}EventoId,
+ CASE WHEN c.Status='ABERTA' AND ponto${label}.Previsto IS NOT NULL AND ponto${label}.EventoId IS NULL THEN 1 ELSE 0 END Ponto${label}Pendente`).join('');
+function latestListNote(alias,actions,visible){
+ return `OUTER APPLY(SELECT TOP(1) e.Acao,CONVERT(nvarchar(800),JSON_VALUE(e.DetalhesJson,'$.motivo')) Motivo
+  FROM Operacao.ContratacaoEvento e WHERE e.ContratacaoId=pagina.ContratacaoId AND ${visible}
+   AND e.Acao IN (${actions}) AND NULLIF(LTRIM(RTRIM(JSON_VALUE(e.DetalhesJson,'$.motivo'))),'') IS NOT NULL
+  ORDER BY e.EventoId DESC) ${alias}`;
+}
+function contractListRow({ValorTotal,MotivoContratacao,PontoEntradaEventoId,PontoSaidaEventoId,PontoEntradaPendente,PontoSaidaPendente,
+ MotivoEntrada,MotivoSaida,MotivoHorarioPendente,AcaoHorario,MotivoHorario,AcaoOperacional,MotivoOperacional,...row},operational){
+ const observacoes=[];
+ if(operational&&yes(row.NoEscopoOperacional)){
+  if(yes(PontoEntradaPendente))observacoes.push({tipo:'ENTRADA_PENDENTE'});
+  if(yes(PontoSaidaPendente))observacoes.push({tipo:'SAIDA_PENDENTE'});
+  if(row.HorarioPendenteId)observacoes.push({tipo:'HORARIO_SOL',motivo:MotivoHorarioPendente});
+  if(MotivoEntrada)observacoes.push({tipo:'ENTRADA_JUSTIFICADA',motivo:MotivoEntrada});
+  if(MotivoSaida)observacoes.push({tipo:'SAIDA_JUSTIFICADA',motivo:MotivoSaida});
+  if(MotivoHorario&&!row.HorarioPendenteId)observacoes.push({tipo:AcaoHorario,motivo:MotivoHorario});
+  if(MotivoOperacional)observacoes.push({tipo:AcaoOperacional,motivo:MotivoOperacional});
+ }
+ return {...row,MotivoContratacao:operational&&yes(row.NoEscopoOperacional)?MotivoContratacao??null:null,Observacoes:observacoes};
+}
 export async function list(cfg,actor,antes,filters={}){
  const filtered=listFilters(cfg,filters),situation=filters.situacao?.trim();
  const before=antes===undefined?'':` AND c.ContratacaoId<${identifier(antes)}`;
  return transaction(cfg,actor,null,false,async(db,user)=>{
   const depotAccess=scope(actor,user),access=user.director&&situation===readyForRelease?'1=1':visibility(actor,user);
-  const rows=await db.query(`SELECT TOP(201) ${columns},${operationSituation(cfg.fin01,user)} Situacao,CASE WHEN ${depotAccess} THEN 1 ELSE 0 END NoEscopoOperacional FROM Operacao.Contratacao c${joins}${pointJoins} WHERE ${access}${filtered}${situationFilter(cfg,user,situation)}${before} ORDER BY c.ContratacaoId DESC`),registros=rows.slice(0,200);
-  return {pc04:true,podeOperar:user.operational,podeLiberar:user.canRelease,registros,proximaPagina:rows.length>200?String(registros.at(-1).ContratacaoId):null};
+  const matching=`FROM Operacao.Contratacao c${joins}${pointJoins} WHERE ${access}${filtered}${situationFilter(cfg,user,situation)}`;
+  const notesVisible='pagina.NoEscopoOperacional=1';
+  const contextJoin=user.operational&&cfg.contratacaoContexto?`LEFT JOIN Operacao.ContratacaoContexto contexto ON contexto.ContratacaoId=pagina.ContratacaoId AND ${notesVisible}`:'';
+  const notesColumns=user.operational?`,${contextJoin?'contexto.Observacao':'NULL'} MotivoContratacao,
+   CONVERT(nvarchar(800),JSON_VALUE(entrada.DetalhesJson,'$.motivo')) MotivoEntrada,
+   CONVERT(nvarchar(800),JSON_VALUE(saida.DetalhesJson,'$.motivo')) MotivoSaida,
+   pendente.Motivo MotivoHorarioPendente,horario.Acao AcaoHorario,horario.Motivo MotivoHorario,
+   operacional.Acao AcaoOperacional,operacional.Motivo MotivoOperacional`:'';
+  const notesJoins=user.operational?`${contextJoin}
+   LEFT JOIN Operacao.ContratacaoEvento entrada ON entrada.EventoId=pagina.PontoEntradaEventoId AND ${notesVisible}
+   LEFT JOIN Operacao.ContratacaoEvento saida ON saida.EventoId=pagina.PontoSaidaEventoId AND ${notesVisible}
+   LEFT JOIN Operacao.ContratacaoHorarioSolicitacao pendente ON pendente.SolicitacaoId=pagina.HorarioPendenteId AND ${notesVisible}
+   ${latestListNote('horario',"'HORARIOS','HORARIO_APROV','HORARIO_NEGADO','PREVISTOS'",notesVisible)}
+   ${latestListNote('operacional',"'CANCELAR','REVISAR','DEPOSITO'",notesVisible)}`:'';
+  const rows=await db.query(`WITH ConsultaTotal AS (
+   SELECT CONVERT(varchar(40),COALESCE(SUM(c.Valor),0)) ValorTotal ${matching}
+  ), Pagina AS (
+   SELECT TOP(201) ${columns},${operationSituation(cfg.fin01,user)} Situacao,CASE WHEN ${depotAccess} THEN 1 ELSE 0 END NoEscopoOperacional${user.operational?listPointColumns:''}
+    ${matching}${before} ORDER BY c.ContratacaoId DESC
+  ) SELECT pagina.*,total.ValorTotal${notesColumns} FROM ConsultaTotal total LEFT JOIN Pagina pagina ON 1=1
+   ${notesJoins} ORDER BY pagina.ContratacaoId DESC`);
+  const valorTotal=rows[0]?.ValorTotal??'0.00';
+  const registros=rows[0]?.ContratacaoId==null?[]:rows.slice(0,200).map(row=>contractListRow(row,user.operational));
+  return {pc04:true,podeOperar:user.operational,podeLiberar:user.canRelease,registros,valorTotal,proximaPagina:rows.length>200?String(registros.at(-1).ContratacaoId):null};
  });
 }
 // Export uses the very same filter/visibility predicates, with one consistent read across all pages.

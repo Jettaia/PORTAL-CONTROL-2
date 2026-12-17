@@ -161,9 +161,14 @@ test('PC05 CPF fixo: navegador/HTTP/SQL real sem emissão, replay, concorrência
     assert.deepEqual(current.divergenciasPonto.map(p=>p.justificada),[true,false]);
     assert.ok(!(await ready()).includes(String(pending.id)));
     await dialog.getByRole('button',{name:'Fechar contratação',exact:true}).click();
-    const selection=ip.locator('tr[data-contract="'+pending.id+'"]').getByRole('checkbox');
+    const contractRow=ip.locator('tr[data-contract="'+pending.id+'"]');
+    const selection=contractRow.getByRole('checkbox');
     assert.equal(await selection.isDisabled(),true);
-    await ip.locator('tr[data-contract="'+pending.id+'"] .pc04-person').click();
+    const notes=contractRow.locator('[data-column=observacoes]');
+    await notes.getByText('Ver 2 observações',{exact:true}).click();
+    await notes.getByText('Saída sem justificativa',{exact:true}).waitFor();
+    await notes.getByText('Chegada antecipada a pedido da operação.',{exact:true}).waitFor();
+    await contractRow.locator('.pc04-person').click();
     await dialog.getByRole('tab',{name:'Horários',exact:true}).click();
     await exit.fill('A última descarga terminou mais tarde.');
     await dialog.getByRole('button',{name:'Salvar justificativa',exact:true}).click();

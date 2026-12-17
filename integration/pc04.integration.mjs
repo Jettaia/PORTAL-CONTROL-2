@@ -98,6 +98,8 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
   await db.query(`UPDATE Cadastro.Prestador SET Ativo=0 WHERE PrestadorId=${provider};UPDATE Cadastro.PrestadorDeposito SET RevogadoEmUtc=SYSUTCDATETIME() WHERE PrestadorId=${provider};UPDATE Cadastro.Deposito SET Ativo=0 WHERE DepositoId=${row.DepositoId};UPDATE Cadastro.TipoServico SET Ativo=0 WHERE TipoServicoId=1;`);
   row=(await expectStatus(await post(owner,'/'+id+'/horarios',{versao:Number(row.Versao),entradaReal:serviceDay+'T22:00',saidaReal:nextDay+'T03:00',motivo:'Registro esquecido'}),200)).resultado;
   assert.equal(row.Valor,'125.50');assert.equal(row.EntradaReal,null);assert.equal(row.HorarioSolicitado,true);
+  const awaitingHours=(await expectStatus(await call(root,{cookie:owner}),200)).registros.find(record=>String(record.ContratacaoId)===String(id));
+  assert.deepEqual(awaitingHours.Observacoes,[{tipo:'HORARIO_SOL',motivo:'Registro esquecido'}]);
   assert.deepEqual(await readyIds(owner),[]);
   assert.equal((await detail(owner)).registro.Situacao,'ABERTA');
   await expectStatus(await post(admin,'/'+id+'/conferir',{versao:Number(row.Versao)}),409);
@@ -115,6 +117,9 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
   assert.deepEqual(await readyIds(finance),[]);
   const visible=(await expectStatus(await call(root,{cookie:owner}),200)).registros;
   const visibleReady=visible.find(record=>String(record.ContratacaoId)===String(id));
+  assert.deepEqual(visibleReady.Observacoes,[{tipo:'HORARIO_APROV',motivo:'Registro esquecido'}]);
+  assert.equal(visibleReady.SaidaReal,nextDay+'T03:00');
+  assert.equal(visibleReady.SaidaOrigem,'MANUAL');
   assert.equal(visibleReady.Status,'ABERTA');
   assert.equal(visibleReady.Situacao,readyFilter);
   assert.ok(!visible.some(record=>String(record.ContratacaoId)===String(otherRow.ContratacaoId)));
@@ -148,6 +153,7 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
    await expectStatus(await post(cookie,'/'+id+'/horarios',{versao:Number(row.Versao),entradaReal:serviceDay+'T22:00',saidaReal:nextDay+'T04:00',motivo:'Tentativa após liberação'}),409);
   }
   const wallet=await expectStatus(await call(root,{cookie:finance}),200);assert.ok(wallet.registros.some(r=>String(r.ContratacaoId)===String(id)));
+  assert.deepEqual(wallet.registros.find(r=>String(r.ContratacaoId)===String(id)).Observacoes,[]);
   const history=await detail(owner);assert.ok(history.eventos.length>=5);assert.equal(history.eventos.filter(event=>event.Acao==='CONFERIR').length,1);
   await db.query(`UPDATE Cadastro.Prestador SET Ativo=1 WHERE PrestadorId=${provider};UPDATE Cadastro.PrestadorDeposito SET RevogadoEmUtc=NULL WHERE PrestadorId=${provider};UPDATE Cadastro.Deposito SET Ativo=1;UPDATE Cadastro.TipoServico SET Ativo=1;`);
   await expectStatus(await post(a,'',body),201);
@@ -165,6 +171,39 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
   const cancelled=(await expectStatus(await post(a,'/'+cancellable.ContratacaoId+'/cancelar',{versao:Number(cancellable.Versao),motivo:'Antes da liberação'}),200)).resultado;assert.equal(cancelled.Status,'CANCELADA');
   const snapshotBefore=await snapshot(db),migration=fs.readFileSync(new URL('../pilot-local/contract-planning.sql',import.meta.url),'utf8').replace('/*PILOT_GUARD*/',`IF NOT (${targetGuard}) THROW 55900,N'Destino recusado',1;`);
   for(let i=0;i<2;i++){await db.beginTransaction();try{for(const batch of migration.split(/^\s*GO\s*$/im).filter(s=>s.trim()))await db.query(batch);assert.deepEqual(await snapshot(db),snapshotBefore);await db.commit();}catch(e){await db.rollback();throw e;}}
+
+  await t.test('total da consulta mantém centavos, filtros e escopo em todas as páginas',async()=>{
+   const totalDay=dateInBrasilia.format(testStart+6*86400000);
+   await db.query(`;WITH Fixture(N) AS (SELECT 1 UNION ALL SELECT N+1 FROM Fixture WHERE N<201)
+    INSERT Operacao.Contratacao(Numero,DepositoId,PrestadorId,TipoServicoId,GestorResponsavelId,DataServico,InicioPrevisto,FimPrevisto,Valor,Status,CriadoPor)
+    SELECT 100000+N,1,${provider},1,${aId},CONVERT(date,'${totalDay}',23),
+     CONVERT(datetime2(0),'${totalDay}T08:00:00',126),CONVERT(datetime2(0),'${totalDay}T12:00:00',126),
+     CASE WHEN N=201 THEN 0.20 ELSE 0.10 END,'ABERTA',1 FROM Fixture
+    UNION ALL SELECT 100001,2,${provider},1,${bId},CONVERT(date,'${totalDay}',23),
+     CONVERT(datetime2(0),'${totalDay}T08:00:00',126),CONVERT(datetime2(0),'${totalDay}T12:00:00',126),75.25,'CANCELADA',1 OPTION (MAXRECURSION 0);`);
+   const query=async(cookie,suffix='')=>expectStatus(await call(root+'?dataServico='+totalDay+suffix,{cookie}),200);
+   cfg.contratacaoContexto=true;
+   await db.query(`INSERT Operacao.ContratacaoContexto(ContratacaoId,Observacao)
+    SELECT TOP(1) ContratacaoId,N'Reforço para a operação' FROM Operacao.Contratacao WHERE DataServico='${totalDay}' AND DepositoId=1 ORDER BY ContratacaoId DESC;`);
+   const first=await query(a);
+   assert.equal(first.registros.length,200);
+   assert.equal(first.valorTotal,'20.20');
+   assert.equal(first.registros[0].MotivoContratacao,'Reforço para a operação');
+   assert.ok(first.proximaPagina);
+   const next=await query(a,'&antes='+first.proximaPagina);
+   assert.equal(next.registros.length,1);
+   assert.equal(next.valorTotal,'20.20');
+   const pastEnd=await query(a,'&antes=1');
+   assert.deepEqual(pastEnd.registros,[]);
+   assert.equal(pastEnd.valorTotal,'20.20');
+   assert.equal((await query(admin)).valorTotal,'95.45');
+   assert.equal((await query(admin,'&situacao=CANCELADA')).valorTotal,'75.25');
+   assert.equal((await query(a,'&depositoId=2')).valorTotal,'0.00');
+   assert.equal((await query(finance)).valorTotal,'0.00');
+   await db.query(`INSERT Operacao.ContratacaoContexto(ContratacaoId,Observacao) VALUES(${id},N'Contexto restrito à operação');`);
+   const financeList=await expectStatus(await call(root,{cookie:finance}),200);
+   assert.equal(financeList.registros.find(r=>String(r.ContratacaoId)===String(id)).MotivoContratacao,null);
+  });
 
  }finally{
   if(server)await new Promise(r=>server.close(r));if(db)await db.close();
