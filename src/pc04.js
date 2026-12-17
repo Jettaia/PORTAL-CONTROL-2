@@ -65,12 +65,25 @@ export const scope=(actor,user,alias='c')=>user.admin?'1=1':`EXISTS(SELECT 1 FRO
 const visibility=(actor,user)=>user.finance&&!user.admin?`(${scope(actor,user)} AND (${user.operational?'1=1':"c.Status='LIBERADA'"}))`:scope(actor,user);
 export const responsibleScope=branch=>`((${roleSql('u.UsuarioId','ADMIN')} AND u.Perfil='ADMIN') OR ((${roleSql('u.UsuarioId','GESTOR')} OR ${localSupervisorSql('u.UsuarioId')}) AND EXISTS(SELECT 1 FROM Seguranca.UsuarioDeposito rf WHERE rf.UsuarioId=u.UsuarioId AND rf.DepositoId=${branch} AND rf.RevogadoEmUtc IS NULL)))`;
 const pendingHoursMatch="hs.ContratacaoId=c.ContratacaoId AND hs.Status='PENDENTE'";
+const pointTypes={ENTRADA:{label:'Entrada',planned:'InicioPrevisto',actual:'EntradaReal',origin:'EntradaOrigem'},SAIDA:{label:'Saida',planned:'FimPrevisto',actual:'SaidaReal',origin:'SaidaOrigem'}};
+// An explanation belongs to one punch and to the exact scheduled and recorded times it covered.
+const pointJoins=Object.entries(pointTypes).map(([type,{label,planned,actual,origin}])=>` OUTER APPLY(
+ SELECT CONVERT(varchar(19),c.${planned},126) Previsto,CONVERT(varchar(19),c.${actual},126) Real,
+  (SELECT TOP(1) e.EventoId FROM Operacao.ContratacaoEvento e
+   WHERE e.ContratacaoId=c.ContratacaoId AND e.Acao='PONTO_JUSTIFICAR' AND JSON_VALUE(e.DetalhesJson,'$.batida')='${type}'
+    AND JSON_VALUE(e.DetalhesJson,'$.previsto')=CONVERT(varchar(19),c.${planned},126)
+    AND JSON_VALUE(e.DetalhesJson,'$.real')=CONVERT(varchar(19),c.${actual},126)
+   ORDER BY e.EventoId DESC) EventoId
+ WHERE c.${origin}='TOKEN' AND ABS(DATEDIFF_BIG(second,c.${planned},c.${actual}))>1500
+ ) ponto${label}`).join('');
+const pointPending=`(${Object.values(pointTypes).map(({label})=>`(ponto${label}.Previsto IS NOT NULL AND ponto${label}.EventoId IS NULL)`).join(' OR ')})`;
+const pointColumns=Object.values(pointTypes).map(({label})=>`,ponto${label}.Previsto Ponto${label}Previsto,ponto${label}.Real Ponto${label}Real,ponto${label}.EventoId Ponto${label}EventoId`).join('');
 const readyForRelease='PRONTAS_PARA_LIBERAR';
 const releaseAt='DATEADD(hour,5,c.CriadoEmUtc)';
 const releaseTimeReached=`${releaseAt}<=SYSUTCDATETIME()`;
 const readyForReleasePredicate=`c.Status='ABERTA' AND c.EntradaReal IS NOT NULL AND c.SaidaReal IS NOT NULL
  AND c.PagoEmUtc IS NULL AND c.LiberacaoBloqueada=0
- AND NOT EXISTS(SELECT 1 FROM Operacao.ContratacaoHorarioSolicitacao hs WHERE ${pendingHoursMatch})`;
+ AND NOT EXISTS(SELECT 1 FROM Operacao.ContratacaoHorarioSolicitacao hs WHERE ${pendingHoursMatch}) AND NOT ${pointPending}`;
 const readyForActor=user=>user.canReleaseEarly?readyForReleasePredicate:`${readyForReleasePredicate} AND ${releaseTimeReached}`;
 const paidContract=`c.Status='LIBERADA' AND c.ValorLiberado IS NOT NULL AND c.LiberadoEmUtc IS NOT NULL AND EXISTS(
  SELECT 1 FROM Financeiro.ContratacaoBaixa b WHERE b.ContratacaoId=c.ContratacaoId AND b.DesfeitoEmUtc IS NULL)`;
@@ -91,13 +104,14 @@ const columns=`c.ContratacaoId,c.Numero,c.DepositoId,c.PrestadorId,c.TipoServico
  CONVERT(varchar(40),c.Valor) Valor,c.Status,c.Versao,c.GestorResponsavelId,g.Nome GestorResponsavel,c.CriadoPor,c.ConferidoPor,CONVERT(varchar(23),c.CriadoEmUtc,126) CriadoEmUtc,
  CONVERT(varchar(23),c.LiberadoEmUtc,126) LiberadoEmUtc,CONVERT(varchar(40),c.ValorLiberado) ValorLiberado,CONVERT(varchar(23),c.PagoEmUtc,126) PagoEmUtc,c.LiberacaoBloqueada,
  CONVERT(varchar(23),${releaseAt},126)+'Z' LiberacaoDisponivelEmUtc,CASE WHEN ${releaseTimeReached} THEN 1 ELSE 0 END PrazoMinimoCumprido,
- (SELECT TOP(1) hs.SolicitacaoId FROM Operacao.ContratacaoHorarioSolicitacao hs WHERE ${pendingHoursMatch}) HorarioPendenteId`;
+ (SELECT TOP(1) hs.SolicitacaoId FROM Operacao.ContratacaoHorarioSolicitacao hs WHERE ${pendingHoursMatch}) HorarioPendenteId,
+ CASE WHEN c.Status='ABERTA' AND ${pointPending} THEN 1 ELSE 0 END PontoPendente`;
 const joins=' JOIN Cadastro.Prestador p ON p.PrestadorId=c.PrestadorId JOIN Cadastro.Deposito f ON f.DepositoId=c.DepositoId JOIN Cadastro.TipoServico t ON t.TipoServicoId=c.TipoServicoId JOIN Seguranca.Usuario g ON g.UsuarioId=c.GestorResponsavelId';
 export async function record(db,actor,user,id,write=false,financeEnabled,supervisionScope){
  const situation=financeEnabled===undefined||write?'':`,${operationSituation(financeEnabled,user)} Situacao`;
  const scoped=write?scope(actor,user):visibility(actor,user);
  const access=user.director&&supervisionScope?`(${scoped} OR (${supervisionScope}))`:scoped;
- const row=(await db.query(`SELECT ${columns}${situation} FROM Operacao.Contratacao c${write?' WITH(UPDLOCK,HOLDLOCK)':''}${joins} WHERE c.ContratacaoId=${identifier(id)} AND ${access}`))[0];
+ const row=(await db.query(`SELECT ${columns}${pointColumns}${situation} FROM Operacao.Contratacao c${write?' WITH(UPDLOCK,HOLDLOCK)':''}${joins}${pointJoins} WHERE c.ContratacaoId=${identifier(id)} AND ${access}`))[0];
  if(!row)fail('CONTRATACAO_INDISPONIVEL',404);return row;
 }
 export async function transaction(cfg,actor,token,write,fn){return withDb(cfg,async db=>{
@@ -123,6 +137,16 @@ async function contractHistory(db,id){return db.query(`SELECT e.EventoId,e.Acao,
  CASE WHEN JSON_VALUE(e.DetalhesJson,'$.ator.nome') IS NOT NULL AND JSON_VALUE(e.DetalhesJson,'$.ator.cargo') IS NOT NULL THEN 1 ELSE 0 END AtorIdentificacaoHistorica,e.DetalhesJson
  FROM Operacao.ContratacaoEvento e LEFT JOIN Seguranca.Usuario u ON u.UsuarioId=e.AtorUsuarioId
  WHERE e.ContratacaoId=${identifier(id)} ORDER BY e.EventoId`);}
+function pointDivergences(row,events){
+ const divergences=[];
+ for(const [batida,{label}] of Object.entries(pointTypes)){
+  const previsto=row[`Ponto${label}Previsto`],real=row[`Ponto${label}Real`],eventId=row[`Ponto${label}EventoId`];
+  if(!previsto)continue;
+  const motive=eventId?events.find(e=>String(e.EventoId)===String(eventId))?.Motivo:null;
+  divergences.push({batida,previsto,real,desvioSegundos:(Date.parse(real+'Z')-Date.parse(previsto+'Z'))/1000,justificada:!!eventId,motivo:motive??null});
+ }
+ return divergences;
+}
 export async function catalog(cfg,actor){return transaction(cfg,actor,null,false,async(db,user)=>{
  const depositosFiltro=await db.query(`SELECT f.DepositoId,f.Nome FROM Cadastro.Deposito f WHERE ${scope(actor,user,'f')} ORDER BY f.Nome,f.DepositoId`);
  if(!user.operational)return {depositosFiltro,pc04:true,podeOperar:false,podeLiberar:false,podeAprovarHorarios:false,depositos:[],tipos:[],prestadores:[],gestores:[]};
@@ -166,7 +190,7 @@ export async function list(cfg,actor,antes,filters={}){
  const before=antes===undefined?'':` AND c.ContratacaoId<${identifier(antes)}`;
  return transaction(cfg,actor,null,false,async(db,user)=>{
   const depotAccess=scope(actor,user),access=user.director&&situation===readyForRelease?'1=1':visibility(actor,user);
-  const rows=await db.query(`SELECT TOP(201) ${columns},${operationSituation(cfg.fin01,user)} Situacao,CASE WHEN ${depotAccess} THEN 1 ELSE 0 END NoEscopoOperacional FROM Operacao.Contratacao c${joins} WHERE ${access}${filtered}${situationFilter(cfg,user,situation)}${before} ORDER BY c.ContratacaoId DESC`),registros=rows.slice(0,200);
+  const rows=await db.query(`SELECT TOP(201) ${columns},${operationSituation(cfg.fin01,user)} Situacao,CASE WHEN ${depotAccess} THEN 1 ELSE 0 END NoEscopoOperacional FROM Operacao.Contratacao c${joins}${pointJoins} WHERE ${access}${filtered}${situationFilter(cfg,user,situation)}${before} ORDER BY c.ContratacaoId DESC`),registros=rows.slice(0,200);
   return {pc04:true,podeOperar:user.operational,podeLiberar:user.canRelease,registros,proximaPagina:rows.length>200?String(registros.at(-1).ContratacaoId):null};
  });
 }
@@ -177,7 +201,7 @@ export async function exportData(cfg,actor,filters={},maxRows=100000){
  return transaction(cfg,actor,null,false,async(db,user)=>{
   const registros=await db.query(`SELECT TOP(${maxRows+1}) c.ContratacaoId,c.Numero,p.Nome Prestador,p.CPF,f.Nome Deposito,f.CentroCusto,g.Nome GestorResponsavel,
    CONVERT(varchar(10),c.DataServico,23) DataServico,CONVERT(varchar(40),c.Valor) Valor,${operationSituation(cfg.fin01,user)} Status
-   FROM Operacao.Contratacao c${joins} WHERE ${visibility(actor,user)}${filtered}${situationFilter(cfg,user,filters.situacao?.trim())} ORDER BY c.ContratacaoId DESC`);
+   FROM Operacao.Contratacao c${joins}${pointJoins} WHERE ${visibility(actor,user)}${filtered}${situationFilter(cfg,user,filters.situacao?.trim())} ORDER BY c.ContratacaoId DESC`);
   if(registros.length>maxRows)fail('EXPORTACAO_MUITOS_REGISTROS',413);
   let depotName;if(filters.depositoId?.trim())depotName=(await db.query(`SELECT f.Nome FROM Cadastro.Deposito f WHERE f.DepositoId=${identifier(filters.depositoId.trim())} AND ${scope(actor,user,'f')}`))[0]?.Nome;
   if(filters.depositoIds?.trim())depotName=(await db.query(`SELECT f.DepositoId,f.Nome FROM Cadastro.Deposito f WHERE f.DepositoId IN(${depositIds(filters.depositoIds).join(',')}) AND ${scope(actor,user,'f')} ORDER BY f.Nome,f.DepositoId`)).map(r=>r.Nome).join(', ')||'Nenhum depósito autorizado';
@@ -226,7 +250,8 @@ export async function detail(cfg,actor,id){identifier(id);return transaction(cfg
    if(clientes.length)Object.assign(row,{Clientes:clientes,ClienteId:clientes[0].ClienteId,Cliente:clientes[0].Nome});
   }
  }
- return {registro:row,pc10:cfg.pc10===true&&!cfg.fin01,podeRegistrarHorariosDireto:podeOperar&&(user.admin||user.coordinator),podeOperar,podeLiberar:user.canRelease&&(podeOperar||user.director),podeLiberarAntesDoPrazo:user.canReleaseEarly,podeDecidirAntecipacao,podeSolicitarAntecipacao:user.podeSolicitarAntecipacao,liberacaoAntecipada:liberacaoAntecipada||null,podeAprovarHorarios:user.admin||user.coordinator,solicitacoesHorarios:user.operational?await db.query(`SELECT hs.SolicitacaoId,CONVERT(varchar(16),hs.EntradaReal,126) EntradaReal,CONVERT(varchar(16),hs.SaidaReal,126) SaidaReal,hs.Motivo,hs.SolicitanteId,u.Nome Solicitante,hs.Status,hs.DecididoPor,CONVERT(varchar(23),hs.DecididoEmUtc,126) DecididoEmUtc FROM Operacao.ContratacaoHorarioSolicitacao hs JOIN Seguranca.Usuario u ON u.UsuarioId=hs.SolicitanteId WHERE hs.ContratacaoId=${identifier(id)} ORDER BY hs.SolicitacaoId DESC`):[],...(cfg.pc05?{pc05:true,codigoRegistro:podeOperar?(await db.query(`SELECT LEFT(REPLACE(REPLACE(REPLACE(p.CPF,'.',''),'-',''),' ',''),4) CodigoRegistro FROM Cadastro.Prestador p WHERE p.PrestadorId=${identifier(row.PrestadorId)} AND LEN(REPLACE(REPLACE(REPLACE(p.CPF,'.',''),'-',''),' ',''))=11`))[0]?.CodigoRegistro||null:null}:{}),eventos:!user.director||podeOperar?await contractHistory(db,id):[]};
+ const result={registro:row,pc10:cfg.pc10===true&&!cfg.fin01,podeRegistrarHorariosDireto:podeOperar&&(user.admin||user.coordinator),podeOperar,podeLiberar:user.canRelease&&(podeOperar||user.director),podeLiberarAntesDoPrazo:user.canReleaseEarly,podeDecidirAntecipacao,podeSolicitarAntecipacao:user.podeSolicitarAntecipacao,liberacaoAntecipada:liberacaoAntecipada||null,podeAprovarHorarios:user.admin||user.coordinator,solicitacoesHorarios:user.operational?await db.query(`SELECT hs.SolicitacaoId,CONVERT(varchar(16),hs.EntradaReal,126) EntradaReal,CONVERT(varchar(16),hs.SaidaReal,126) SaidaReal,hs.Motivo,hs.SolicitanteId,u.Nome Solicitante,hs.Status,hs.DecididoPor,CONVERT(varchar(23),hs.DecididoEmUtc,126) DecididoEmUtc FROM Operacao.ContratacaoHorarioSolicitacao hs JOIN Seguranca.Usuario u ON u.UsuarioId=hs.SolicitanteId WHERE hs.ContratacaoId=${identifier(id)} ORDER BY hs.SolicitacaoId DESC`):[],...(cfg.pc05?{pc05:true,codigoRegistro:podeOperar?(await db.query(`SELECT LEFT(REPLACE(REPLACE(REPLACE(p.CPF,'.',''),'-',''),' ',''),4) CodigoRegistro FROM Cadastro.Prestador p WHERE p.PrestadorId=${identifier(row.PrestadorId)} AND LEN(REPLACE(REPLACE(REPLACE(p.CPF,'.',''),'-',''),' ',''))=11`))[0]?.CodigoRegistro||null:null}:{}),eventos:!user.director||podeOperar?await contractHistory(db,id):[]};
+ return {...result,divergenciasPonto:user.operational?pointDivergences(row,result.eventos):[]};
 });}
 async function branchAllowed(db,actor,branch){return (await db.query(`SELECT 1 V FROM Seguranca.UsuarioDeposito WHERE UsuarioId=${identifier(actor)} AND DepositoId=${identifier(branch)} AND RevogadoEmUtc IS NULL`)).length>0;}
 export async function create(cfg,actor,token,body){const v=creationInput(body),{clienteIds,observacao}=creationContext(body);
@@ -315,10 +340,28 @@ export async function change(cfg,actor,token,id,action,body){
  });
 }
 async function invalidateTokens(db,id){await db.query(`UPDATE Operacao.ContratacaoToken SET InvalidadoEmUtc=SYSUTCDATETIME() WHERE ContratacaoId=${identifier(id)} AND ConsumidoEmUtc IS NULL AND InvalidadoEmUtc IS NULL`);}
+export async function justifyPoint(cfg,actor,token,id,body){
+ const contract=identifier(id);
+ keys(body,['versao','batida','motivo']);
+ const expected=version(body.versao),motivo=reason(body.motivo);
+ if(typeof body.batida!=='string'||!Object.hasOwn(pointTypes,body.batida))fail('BATIDA_INVALIDA');
+ return transaction(cfg,actor,token,true,async(db,user)=>{
+  const row=await record(db,actor,user,id,true);
+  if(Number(row.Versao)!==expected)fail('REGISTRO_ALTERADO_ATUALIZE',409);
+  if(row.Status!=='ABERTA'||yes(row.LiberacaoBloqueada)||row.PagoEmUtc)fail('CONTRATACAO_FECHADA',409);
+  const point=pointDivergences(row,[]).find(item=>item.batida===body.batida);
+  if(!point||point.justificada)fail('BATIDA_SEM_PENDENCIA',409);
+  await db.query(`UPDATE Operacao.Contratacao SET Versao=Versao+1 WHERE ContratacaoId=${contract} AND Versao=${expected}`);
+  const {batida,previsto,real,desvioSegundos}=point;
+  await event(db,actor,id,'PONTO_JUSTIFICAR',{batida,previsto,real,desvioSegundos,motivo});
+  return {ContratacaoId:contract};
+ });
+}
 function assertReleaseReady(row){
  if(row.Status!=='ABERTA'||yes(row.LiberacaoBloqueada)||row.PagoEmUtc)fail('CONTRATACAO_FECHADA',409);
  if(row.HorarioPendenteId)fail('HORARIOS_PENDENTES_APROVACAO',409);
  if(!row.EntradaReal||!row.SaidaReal)fail('HORARIOS_REAIS_OBRIGATORIOS',409);
+ if(yes(row.PontoPendente))fail('JUSTIFICATIVA_PONTO_PENDENTE',409);
 }
 async function release(db,cfg,actor,user,id,previous,solicitacaoId){
  if(cfg.pc10&&!cfg.fin01)await contractMovements(db,actor,previous,'conferir',previous.Valor,null);

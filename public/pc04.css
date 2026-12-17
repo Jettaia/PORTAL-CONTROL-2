@@ -234,3 +234,41 @@
 #pc04Page #pc04Panel .pc04-release-table thead th{background:#f6f8fb;color:#506780;position:sticky;top:0;white-space:nowrap}
 #pc04Page #pc04Panel .pc04-release-table tbody :is(th,td){overflow-wrap:anywhere;min-width:112px}
 #pc04Page #pc04Panel .pc04-release-dialog [role=status]:empty{display:none}
+
+#pc04Page #pc04Panel .pc04-point-notice {
+ padding: 14px 16px;
+ border: 1px solid #bbdec9;
+ border-radius: 8px;
+ background: #edf8f0;
+ color: #205e3c;
+}
+#pc04Page #pc04Panel .pc04-point-notice[data-pending=true] {
+ border-color: #edd6b9;
+ background: #fff5e8;
+ color: #764213;
+}
+#pc04Page #pc04Panel .pc04-point-notice h3 { margin: 0 0 4px; color: inherit; }
+#pc04Page #pc04Panel .pc04-point-notice p { margin: 0; color: inherit; line-height: 1.55; }
+#pc04Page #pc04Panel .pc04-point-notice button { margin-top: 10px; }
+#pc04Page #pc04Panel .pc04-point-cards {
+ display: grid;
+ grid-template-columns: repeat(2,minmax(0,1fr));
+ gap: 12px;
+ margin-top: 12px;
+}
+#pc04Page #pc04Panel .pc04-point-card {
+ display: flex;
+ flex-direction: column;
+ gap: 6px;
+ min-width: 0;
+ padding: 12px;
+ border: 1px solid #dbe4ed;
+ border-radius: 8px;
+}
+#pc04Page #pc04Panel .pc04-point-card :is(h4,p) { margin: 0; }
+#pc04Page #pc04Panel .pc04-point-card strong { color: #764213; font-size: 12px; }
+#pc04Page #pc04Panel .pc04-point-card form { display: grid; gap: 8px; margin-top: 6px; }
+#pc04Page #pc04Panel .pc04-point-card form button { justify-self: start; }
+#pc04Page #pc04Panel .pc04-point-card textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+#pc04Page #pc04Panel .pc04-point-reason { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media(max-width:660px){#pc04Page #pc04Panel .pc04-point-cards{grid-template-columns:1fr}}

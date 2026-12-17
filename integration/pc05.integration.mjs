@@ -10,6 +10,7 @@ import {completeSetup} from '../pilot-local/app.mjs';
 import {createApp} from '../src/server.js';
 import {hashToken} from '../src/security.js';
 import {chromium} from 'playwright';
+import {ageReleaseFixture} from './contract-release-fixture.mjs';
 
 test('PC05 CPF fixo: navegador/HTTP/SQL real sem emissão, replay, concorrência e saída',{
  skip:process.env.PC05_SQL_TESTS!=='YES'?'Requer PC05_SQL_TESTS=YES e servidor local explícito':false,timeout:180000
@@ -17,15 +18,15 @@ test('PC05 CPF fixo: navegador/HTTP/SQL real sem emissão, replay, concorrência
  const sqlServer=process.env.PC05_SQL_SERVER;assert.match(sqlServer||'',/^(?:localhost|\.)(?:\\[A-Za-z0-9_]+)?$/);
  const database='JETTA_CONTROL_B3_TEST_'+crypto.randomBytes(6).toString('hex');
  const cfg={server:sqlServer,database,host:'127.0.0.1',port:0,driver:'ODBC Driver 18 for SQL Server',trust:true,token:crypto.randomBytes(32).toString('hex'),mfaRequired:false,pc01:true,pc02:true,pc03:true,pc04:true,pc05:true,pc08:true,pc10:true,b32:true,b33:true,b41:true};
- let db,server,browser,created=false;
+ let db,server,pointServer,browser,created=false;
  try{
   const master=await connectPilot('master',sqlServer);try{await master.query(`CREATE DATABASE [${database}]`);created=true;}finally{await master.close();}
   db=await connectPilot(database,sqlServer);await installSchema(db,crypto.randomBytes(32).toString('hex'),{test:true});
   const setup=crypto.randomBytes(32).toString('hex'),password=crypto.randomBytes(24).toString('base64')+'aA1!';
   await db.beginTransaction();await seedCatalog(db);await db.query(`INSERT Seguranca.PilotoInicializacao(Id,TokenHash,AdminEmail,AdminNome) VALUES(1,'${hashToken(setup)}',N'admin@example.test',N'ADM Teste')`);await db.commit();await completeSetup(cfg,{token:setup,password});
   server=createApp(cfg).listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));cfg.port=server.address().port;const base=`http://127.0.0.1:${cfg.port}`;
-  const call=async(path,{cookie,body,linkKey}={})=>fetch(base+path,{method:body?'POST':'GET',headers:{'content-type':'application/json',Origin:base,'x-jetta-request':'web',...(cookie?{Cookie:cookie}:{}),...(linkKey?{Authorization:`Bearer ${linkKey}`}:{})},...(body?{body:JSON.stringify(body)}:{})});
-  const expect=async(response,status=200)=>{const body=await response.json();assert.equal(response.status,status,JSON.stringify(body));return body;};
+  const call=async(path,{cookie,body,linkKey,origin=base}={})=>fetch(origin+path,{method:body?'POST':'GET',headers:{'content-type':'application/json',Origin:origin,'x-jetta-request':'web',...(cookie?{Cookie:cookie}:{}),...(linkKey?{Authorization:`Bearer ${linkKey}`}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  const expect=async(response,status=200)=>{const body=await response.text();assert.equal(response.status,status,body);return JSON.parse(body);};
   const login=await call('/api/auth/login',{body:{email:'admin@example.test',senha:password}});await expect(login);const admin=login.headers.get('set-cookie').split(';')[0];
   const depot=(await expect(await call('/api/b24a/depositos',{cookie:admin,body:{nome:'Depósito CPF',centroCusto:'CC-A',rua:'Rua A',numero:'1',bairro:'Centro',cidade:'Campinas',estado:'SP',cep:'13010000'}}),201)).resultado.DepositoId;
   const service=(await expect(await call('/api/b24a/servicos',{cookie:admin,body:{nome:'Serviço CPF',descricao:''}}),201)).resultado.TipoServicoId;
@@ -62,7 +63,7 @@ test('PC05 CPF fixo: navegador/HTTP/SQL real sem emissão, replay, concorrência
   await t.test('link do depósito aceita entrada até o fim previsto do turno noturno',async overnight=>{
    const link=(await expect(await call(`/api/pc05/links-apontamento/${depot}/gerar`,{cookie:admin,body:{}}))).link;
    const linkKey=new URLSearchParams(link.split('#')[1]).get('chave');
-   const point=async(codigo,status=200)=>expect(await call('/api/pc05/apontamento',{linkKey,body:{codigo,requisicaoId:crypto.randomUUID()}}),status);
+   const point=async(codigo,status=200,origin=base)=>expect(await call('/api/pc05/apontamento',{linkKey,origin,body:{codigo,requisicaoId:crypto.randomUUID()}}),status);
    const endDay='2026-12-15',serviceDay='2026-12-14';
    const overnightContracts=[];
    for(const [cpf,start,end] of [
@@ -73,6 +74,8 @@ test('PC05 CPF fixo: navegador/HTTP/SQL real sem emissão, replay, concorrência
     ['78901234567','2026-12-13T22:00',`${serviceDay}T07:00`],
     ['89011234567',`${serviceDay}T22:00`,`${endDay}T07:00`],
     ['89019876543',`${endDay}T08:00`,`${endDay}T17:00`],
+    ['90121234567',`${serviceDay}T22:00`,`${endDay}T07:00`],
+    ['90131234567',`${serviceDay}T22:00`,`${endDay}T07:00`],
    ]){
     const provider=(await expect(await call('/api/b24a/chapas',{cookie:admin,body:{nome:`Pessoa ${overnightContracts.length}`,cpf,telefone:'',cnpj:'',depositos:[Number(depot)]}}),201)).resultado;
     const contract=(await db.query(`INSERT Operacao.Contratacao(Numero,DepositoId,PrestadorId,TipoServicoId,GestorResponsavelId,DataServico,InicioPrevisto,FimPrevisto,Valor,CriadoPor)
@@ -107,10 +110,83 @@ test('PC05 CPF fixo: navegador/HTTP/SQL real sem emissão, replay, concorrência
    const current=(await expect(await call(entryAtLimit,{cookie:admin}))).registro;
    await expect(await call(entryAtLimit+'/horarios',{cookie:admin,body:{versao:Number(current.Versao),entradaReal:`${endDay}T07:00`,saidaReal:`${endDay}T07:15`,motivo:'Saída confirmada'}}));
    assert.equal((await read(1)).Saida,`${endDay}T07:15:00`);
+
+   await overnight.test('cada batida com mais de 25 minutos bloqueia liberação direta e em lote',async()=>{
+    const exact=overnightContracts[7],pending=overnightContracts[8];
+    // Keep the tablet exercise and the operational browser inside their own HTTP rate limits.
+    const pointCfg={...cfg,port:0};
+    pointServer=createApp(pointCfg).listen(0,'127.0.0.1');
+    await new Promise(resolve=>pointServer.once('listening',resolve));
+    pointCfg.port=pointServer.address().port;
+    const origin=`http://127.0.0.1:${pointCfg.port}`;
+    local=`${serviceDay}T21:35:00`;await point(exact.code,200,origin);
+    local=`${serviceDay}T21:34:59`;await point(pending.code,200,origin);
+    local=`${endDay}T07:25:00`;await point(exact.code,200,origin);
+    local=`${endDay}T07:25:01`;await point(pending.code,200,origin);
+    await ageReleaseFixture(db,exact.id,pending.id);
+
+    const request=(path,options)=>call(path,{cookie:admin,...options,origin});
+    const root='/api/pc04/contratacoes',url=root+'/'+pending.id;
+    const load=()=>request(url).then(expect);
+    const ready=async()=> (await expect(await request(root+'?situacao=PRONTAS_PARA_LIBERAR'))).registros.map(row=>String(row.ContratacaoId));
+    const limit=await expect(await request(root+'/'+exact.id));
+    assert.deepEqual(limit.divergenciasPonto,[]);
+    let current=await load();
+    assert.deepEqual(current.divergenciasPonto.map(p=>[p.batida,p.desvioSegundos,p.justificada]),[['ENTRADA',-1501,false],['SAIDA',1501,false]]);
+    assert.equal(current.registro.Situacao,'ABERTA');
+    assert.ok((await ready()).includes(String(exact.id)));
+    assert.ok(!(await ready()).includes(String(pending.id)));
+    const blocked=await expect(await request(url+'/conferir',{body:{versao:Number(current.registro.Versao)}}),409);
+    assert.equal(blocked.erro,'JUSTIFICATIVA_PONTO_PENDENTE');
+    const invalid={versao:Number(current.registro.Versao),batida:'ENTRADA',motivo:'   '};
+    await expect(await request(url+'/justificar-ponto',{body:invalid}),400);
+    await expect(await request(url+'/justificar-ponto',{cookie:undefined,body:{...invalid,motivo:'Sem sessão'}}),401);
+    assert.equal((await load()).registro.Versao,current.registro.Versao);
+
+    ip.setDefaultTimeout(7000);
+    await ip.goto(origin+'/#contratacoes/'+pending.id+'/resumo');
+    const dialog=ip.locator('#pc04Dialog');
+    const release=dialog.getByRole('button',{name:'Conferir e liberar para pagamento',exact:true});
+    await release.waitFor();assert.equal(await release.isDisabled(),true);
+    await dialog.getByRole('button',{name:'Ver pendências em Horários',exact:true}).click();
+    const entry=dialog.getByRole('textbox',{name:'Justificativa da entrada'}),exit=dialog.getByRole('textbox',{name:'Justificativa da saída'});
+    await entry.fill('Chegada antecipada a pedido da operação.');
+    await exit.fill('A última descarga terminou mais tarde.');
+    const saving=ip.waitForResponse(response=>response.url().endsWith(url+'/justificar-ponto'));
+    await dialog.getByRole('button',{name:'Salvar justificativa',exact:true}).first().click();
+    assert.equal((await saving).status(),200);
+    await dialog.getByText('Justificativa registrada.',{exact:true}).waitFor();
+    assert.equal(await exit.inputValue(),'A última descarga terminou mais tarde.');
+    current=await load();
+    assert.deepEqual(current.divergenciasPonto.map(p=>p.justificada),[true,false]);
+    assert.ok(!(await ready()).includes(String(pending.id)));
+    await dialog.getByRole('button',{name:'Fechar contratação',exact:true}).click();
+    const selection=ip.locator('tr[data-contract="'+pending.id+'"]').getByRole('checkbox');
+    assert.equal(await selection.isDisabled(),true);
+    await ip.locator('tr[data-contract="'+pending.id+'"] .pc04-person').click();
+    await dialog.getByRole('tab',{name:'Horários',exact:true}).click();
+    await exit.fill('A última descarga terminou mais tarde.');
+    await dialog.getByRole('button',{name:'Salvar justificativa',exact:true}).click();
+    await dialog.getByText('Divergências de ponto justificadas',{exact:true}).waitFor();
+    assert.ok((await ready()).includes(String(pending.id)));
+    await dialog.getByRole('tab',{name:'Histórico',exact:true}).click();
+    await dialog.getByText('Entrada: Chegada antecipada a pedido da operação.',{exact:true}).waitFor();
+    await dialog.getByText('Saída: A última descarga terminou mais tarde.',{exact:true}).waitFor();
+    await dialog.getByRole('button',{name:'Fechar contratação',exact:true}).click();
+    await selection.check();
+    await ip.getByRole('button',{name:'Liberar selecionadas para pagamento (1)',exact:true}).click();
+    await ip.getByRole('dialog',{name:'Prévia da liberação'}).getByRole('button',{name:'Confirmar liberação',exact:true}).click();
+    await ip.getByText('1 de 1 contratações liberadas.',{exact:true}).waitFor();
+    assert.equal((await load()).registro.Status,'LIBERADA');
+    const persisted=await read(8);
+    assert.equal(persisted.Entrada,`${serviceDay}T21:34:59`);
+    assert.equal(persisted.Saida,`${endDay}T07:25:01`);
+    assert.deepEqual(errors,[]);
+   });
   });
   await expect(await call('/api/pc05/tablets/'+pair.tabletId+'/revogar',{cookie:admin,body:{}}));await expect(await consume({codigo:'0123'}),401);
  }finally{
-  if(browser)await browser.close();if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}if(db)await db.close();
+  if(browser)await browser.close();for(const app of [server,pointServer])if(app){app.closeAllConnections();await new Promise(r=>app.close(r));}if(db)await db.close();
   if(created){assert.match(database,/^JETTA_CONTROL_B3_TEST_[a-f0-9]{12}$/);const master=await connectPilot('master',sqlServer);try{await master.query(`ALTER DATABASE [${database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE;DROP DATABASE [${database}]`);}finally{await master.close();}}
  }
 });

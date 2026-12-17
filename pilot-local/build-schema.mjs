@@ -61,6 +61,9 @@ export function buildSchema(){
  const overnightEntryFile='54-pc05-overnight-entry.sql';
  const overnightEntry=fs.readFileSync(path.join(here,'pc05-overnight-entry.sql'),'utf8').replace('/*PILOT_GUARD*/',`IF NOT (${targetGuard}) THROW 55900,N'Destino do piloto recusado',1;`);
  fs.writeFileSync(path.join(output,overnightEntryFile),overnightEntry);files.push({file:overnightEntryFile,source:'pilot-local/pc05-overnight-entry.sql',sha256:crypto.createHash('sha256').update(overnightEntry).digest('hex')});
- const metadata={version:'1.33.0-overnight-entry',purpose:'PILOTO_LOCAL_FINANCEIRO_CONTRATACOES',files};fs.writeFileSync(path.join(output,'manifest.json'),JSON.stringify(metadata,null,2)+'\n');return metadata;
+ const pointJustificationFile='55-contract-point-justification.sql';
+ const pointJustification=fs.readFileSync(path.join(here,'contract-point-justification.sql'),'utf8').replace('/*PILOT_GUARD*/',`IF NOT (${targetGuard}) THROW 55900,N'Destino do piloto recusado',1;`);
+ fs.writeFileSync(path.join(output,pointJustificationFile),pointJustification);files.push({file:pointJustificationFile,source:'pilot-local/contract-point-justification.sql',sha256:crypto.createHash('sha256').update(pointJustification).digest('hex')});
+ const metadata={version:'1.34.0-point-justification',purpose:'PILOTO_LOCAL_FINANCEIRO_CONTRATACOES',files};fs.writeFileSync(path.join(output,'manifest.json'),JSON.stringify(metadata,null,2)+'\n');return metadata;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))console.log(JSON.stringify({files:buildSchema().files.length}));

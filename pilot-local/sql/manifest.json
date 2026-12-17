@@ -1,5 +1,5 @@
 {
-  "version": "1.33.0-overnight-entry",
+  "version": "1.34.0-point-justification",
   "purpose": "PILOTO_LOCAL_FINANCEIRO_CONTRATACOES",
   "files": [
     {
@@ -291,6 +291,11 @@
       "file": "54-pc05-overnight-entry.sql",
       "source": "pilot-local/pc05-overnight-entry.sql",
       "sha256": "ef2e5c46eee87508133b642cfd93383ca6b2a99d1f5239581a6c880aede4b550"
+    },
+    {
+      "file": "55-contract-point-justification.sql",
+      "source": "pilot-local/contract-point-justification.sql",
+      "sha256": "d665c73b004e9256c9a88d772adf8949662bd68d470cf1813b4789f97a35c498"
     }
   ]
 }
