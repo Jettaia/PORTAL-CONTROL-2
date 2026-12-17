@@ -39,9 +39,10 @@ export async function assertOvernightEntryReady(cfg,db){
  if(cfg.pc04&&!await overnightEntryReady(db))throw Error('Entrada após meia-noite pendente: aplique a migração 54 antes de iniciar o portal.');
 }
 export async function pointJustificationReady(db){
+ // The runtime user may see the check constraints without being able to read their definitions.
  const [row]=await db.query(`SELECT 1 Pronto FROM sys.check_constraints
-  WHERE parent_object_id=OBJECT_ID(N'Operacao.ContratacaoEvento') AND name=N'CK_PC04_DepositoEvento'
-  AND is_disabled=0 AND is_not_trusted=0 AND CHARINDEX(N'''PONTO_JUSTIFICAR''',definition)>0
+  WHERE parent_object_id=OBJECT_ID(N'Operacao.ContratacaoEvento') AND name=N'CK_PC04_PontoJustificativaDados'
+  AND is_disabled=0 AND is_not_trusted=0
   AND OBJECT_ID(N'Operacao.CK_PC04_PontoEvento',N'C') IS NULL
   AND OBJECT_ID(N'Operacao.CK_PC04_PlanejamentoEvento',N'C') IS NULL`);
  return Number(row?.Pronto)===1;

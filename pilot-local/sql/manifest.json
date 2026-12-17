@@ -295,7 +295,7 @@
     {
       "file": "55-contract-point-justification.sql",
       "source": "pilot-local/contract-point-justification.sql",
-      "sha256": "d665c73b004e9256c9a88d772adf8949662bd68d470cf1813b4789f97a35c498"
+      "sha256": "9b85b0f5d692ffd1522170830e0b9f948ca09b8ca2da35d8892d195a7f181cdf"
     }
   ]
 }

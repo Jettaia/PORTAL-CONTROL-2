@@ -19,4 +19,16 @@ BEGIN
  ALTER TABLE Operacao.ContratacaoEvento WITH CHECK ADD CONSTRAINT CK_PC04_DepositoEvento CHECK(
   Acao IN('CRIAR','PREVISTOS','DEPOSITO','HORARIOS','CONFERIR','REVISAR','CANCELAR','TOKEN_GERAR','TOKEN_USAR','HORARIO_SOL','HORARIO_APROV','HORARIO_NEGADO','PONTO_JUSTIFICAR'));
 END;
+IF OBJECT_ID(N'Operacao.CK_PC04_PontoJustificativaDados',N'C') IS NULL
+ ALTER TABLE Operacao.ContratacaoEvento WITH CHECK ADD CONSTRAINT CK_PC04_PontoJustificativaDados CHECK(
+  Acao<>'PONTO_JUSTIFICAR' OR (
+   COALESCE(JSON_VALUE(DetalhesJson,'$.batida'),'') IN('ENTRADA','SAIDA')
+   AND TRY_CONVERT(datetime2(0),JSON_VALUE(DetalhesJson,'$.previsto'),126) IS NOT NULL
+   AND TRY_CONVERT(datetime2(0),JSON_VALUE(DetalhesJson,'$.real'),126) IS NOT NULL
+   AND COALESCE(LEN(LTRIM(RTRIM(JSON_VALUE(DetalhesJson,'$.motivo')))),0) BETWEEN 1 AND 800
+  )
+ );
+ELSE IF EXISTS(SELECT 1 FROM sys.check_constraints WHERE name=N'CK_PC04_PontoJustificativaDados'
+ AND parent_object_id=OBJECT_ID(N'Operacao.ContratacaoEvento') AND (is_disabled=1 OR is_not_trusted=1))
+ ALTER TABLE Operacao.ContratacaoEvento WITH CHECK CHECK CONSTRAINT CK_PC04_PontoJustificativaDados;
 GO
