@@ -28,10 +28,13 @@ test('PC04 layout A: exportação legível sem sobreposição, toolbar compacta 
   assert.ok(boxes[0].width>=180,'Menu deve caber o texto em uma linha');
   assert.equal(await excel.evaluate(e=>getComputedStyle(e).whiteSpace),'nowrap');
   await menu.locator('summary').click();
-  const primary=page.locator('.pc04-filter-primary');assert.ok((await primary.boundingBox()).height<=48,'Busca e filtros devem ter uma única linha compacta no desktop');
+  const primary=page.locator('.pc04-filter-primary');
+  const controls=await primary.locator('.pc04-quick-search, .pc04-depot-picker > summary, select').evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().bottom));
+  assert.equal(controls.length,4);
+  assert.ok(Math.max(...controls)-Math.min(...controls)<=1,'Busca e filtros devem ocupar a mesma linha no desktop');
   const search=page.getByRole('searchbox',{name:'Buscar prestador ou número'});await search.fill('1842');await search.press('Enter');await page.getByText('Página atualizada.',{exact:true}).waitFor();assert.equal(queries.at(-1).numero,'1842');assert.equal(queries.at(-1).prestador,undefined);
   await search.fill('Carlos');await search.press('Enter');await page.waitForFunction(()=>document.querySelector('[data-pc04-filter=prestador]').value==='Carlos'&&document.querySelector('#pc04Message').textContent==='Página atualizada.');assert.equal(queries.at(-1).prestador,'Carlos');assert.equal(queries.at(-1).numero,undefined);
-  await page.locator('.pc04-page-counts button').first().click();await page.waitForFunction(()=>document.querySelector('[data-pc04-filter=situacao]').value==='ABERTA'&&document.querySelector('#pc04Message').textContent==='Página atualizada.');assert.equal(queries.at(-1).situacao,'ABERTA');await primary.getByRole('button',{name:'Limpar filtros',exact:true}).click();await page.getByText('Página atualizada.',{exact:true}).waitFor();assert.deepEqual(queries.at(-1),{});
+  await page.locator('.pc04-page-counts button').first().click();await page.waitForFunction(()=>document.querySelector('[data-pc04-filter=situacao]').value==='ABERTA'&&document.querySelector('#pc04Message').textContent==='Página atualizada.');assert.equal(queries.at(-1).situacao,'ABERTA');await primary.getByRole('button',{name:'Limpar filtros',exact:true}).click();await page.getByText('Página atualizada.',{exact:true}).waitFor();assert.deepEqual(queries.at(-1),{periodoContagem:'historico'});
   await page.getByRole('button',{name:'Editar',exact:true}).click();const modal=page.locator('#pc04Dialog');await modal.getByRole('tab',{name:'Resumo',exact:true}).waitFor();
   assert.equal(await modal.locator('.pc04-summary-primary > div').count(),6,'Resumo deve usar os seis grupos do modelo aprovado');
   await modal.getByRole('tab',{name:'Entrada e saída',exact:true}).click();assert.equal(await modal.locator('.pc04-token-rows > div').count(),2,'Entrada e saída em linhas distintas');

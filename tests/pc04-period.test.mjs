@@ -10,3 +10,32 @@ test('PC04 período inclusivo, aberto e igual chega a listagem e exportação se
  }
 });
 test('PC04 período inválido não abre SQL',async t=>{t.mock.method(odbc,'connect',()=>{assert.fail('Não consultar SQL');});for(const f of [{inicio:'2026-02-30'},{fim:'2026-13-01'},{inicio:'2026-11-10',fim:'2026-11-09'},{inicio:['2026-11-01','2026-11-02']}]){await assert.rejects(()=>list({},1,undefined,f),e=>e.status===400&&e.message!=='CAMPOS_INVALIDOS');await assert.rejects(()=>exportData({},1,f),e=>e.status===400&&e.message!=='CAMPOS_INVALIDOS');}});
+
+test('PC04 período da contagem fica no histórico autorizado, separado da lista e do total em reais',async t=>{
+ const queries=[];
+ const db={query:async sql=>{
+  queries.push(sql);
+  if(sql.startsWith('SELECT u.UsuarioId'))return [{UsuarioId:7,Financeiro:1}];
+  if(sql.startsWith('WITH ConsultaTotal'))return [{ContratacaoId:80,NoEscopoOperacional:1,TotalContratacoesPrestador:2,ValorTotal:'180.00'}];
+  return [];
+ },beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},close:async()=>{}};
+ t.mock.method(odbc,'connect',async()=>db);
+ const result=await list({},7,'99',{periodoContagem:'30',depositoId:'1',inicio:'2026-11-15'});
+ const sql=queries.at(-1),[page,history]=sql.split('OUTER APPLY(SELECT COUNT(*) Total');
+ assert.equal(result.valorTotal,'180.00');
+ assert.equal(result.registros[0].TotalContratacoesPrestador,2);
+ assert.match(page,/c\.DataServico>='2026-11-15'/);
+ assert.match(page,/c\.ContratacaoId<99/);
+ assert.doesNotMatch(page,/h\.DataServico/);
+ assert.match(history,/h\.PrestadorId=pagina\.PrestadorId/);
+ assert.match(history,/h\.Status<>'CANCELADA'/);
+ assert.match(history,/h\.Status='LIBERADA'/);
+ assert.match(history,/uf\.UsuarioId=7 AND uf\.DepositoId=h\.DepositoId AND uf\.RevogadoEmUtc IS NULL/);
+ assert.match(history,/h\.DataServico BETWEEN DATEADD\(day,-29,/);
+ assert.doesNotMatch(history,/h\.DepositoId=1|2026-11-15|h\.ContratacaoId<99/);
+ const before=queries.length;
+ for(const periodoContagem of ['60',['15','30'],'6m inválido']){
+  await assert.rejects(()=>list({},7,undefined,{periodoContagem}),{status:400,message:'FILTRO_INVALIDO'});
+ }
+ assert.equal(queries.length,before);
+});

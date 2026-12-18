@@ -46,10 +46,14 @@ test('PC04 exportação: filtros aplicados, todas as páginas e sessão segura',
   const listCount=lists.length;
   await page.evaluate(()=>{const input=document.querySelector('[data-pc04-filter=inicio]');input.value='2026-11-10';input.dispatchEvent(new Event('input',{bubbles:true}));});
   await page.getByRole('button',{name:'Aplicar filtros',exact:true}).click();await page.getByText('A data final do filtro deve ser igual ou posterior à data inicial.',{exact:true}).waitFor();assert.equal(lists.length,listCount);assert.equal(await page.locator('[data-pc04-filter=inicio]').inputValue(),'2026-11-10');
-  await page.getByRole('button',{name:'Limpar filtros',exact:true}).click();await page.getByText('Página atualizada.',{exact:true}).waitFor();assert.equal(await page.locator('[data-pc04-filter=inicio]').inputValue(),'');assert.equal(await page.locator('[data-pc04-filter=fim]').inputValue(),'');assert.equal(lists.at(-1).search,'');
+  await page.getByRole('button',{name:'Limpar filtros',exact:true}).click();await page.getByText('Página atualizada.',{exact:true}).waitFor();assert.equal(await page.locator('[data-pc04-filter=inicio]').inputValue(),'');assert.equal(await page.locator('[data-pc04-filter=fim]').inputValue(),'');assert.deepEqual(Object.fromEntries(lists.at(-1).searchParams),{periodoContagem:'historico'});
   await page.evaluate(values=>{for(const [key,value]of Object.entries(values)){if(key==='depositoIds'){const c=document.querySelector('.pc04-depot-picker input[value="'+value+'"]');c.checked=true;c.dispatchEvent(new Event('change',{bubbles:true}));continue;}const input=document.querySelector('[data-pc04-filter="'+key+'"]');input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));}},expected);await page.getByRole('button',{name:'Aplicar filtros',exact:true}).click();await page.getByText('Página atualizada.',{exact:true}).waitFor();
+  const periodRequest=page.waitForResponse(response=>new URL(response.url()).searchParams.get('periodoContagem')==='30');
+  await page.getByRole('combobox',{name:'Filtrar por Período do total de contratações',exact:true}).selectOption('30');
+  await periodRequest;
   await page.getByRole('button',{name:'Próxima página',exact:true}).click();await page.getByRole('button',{name:'Primeira página',exact:true}).waitFor();
   assert.equal(lists.at(-1).searchParams.get('antes'),'50');
+  assert.equal(lists.at(-1).searchParams.get('periodoContagem'),'30');
   await page.getByRole('button',{name:'Editar',exact:true}).click();await page.getByRole('tab',{name:'Entrada e saída',exact:true}).click();await page.getByLabel('Código para entrada e saída',{exact:true}).waitFor();await page.getByRole('button',{name:'Fechar contratação',exact:true}).click();
   await menu.locator('summary').click();const download=page.waitForEvent('download');await excel.click();assert.equal((await download).suggestedFilename(),'contratacoes-teste.xlsx');
   assert.deepEqual(Object.fromEntries(exports.at(-1).url.searchParams),expected);assert.equal(exports.at(-1).url.searchParams.has('antes'),false);

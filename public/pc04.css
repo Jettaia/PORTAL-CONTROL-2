@@ -31,7 +31,7 @@
 #pc04Page #pc04Panel .pc04-dot.liberada{background:#378161}
 #pc04Page #pc04Panel .pc04-dot.pago{background:#166534}
 #pc04Page #pc04Panel .pc04-filters{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:18px 20px;align-items:start}
-#pc04Page #pc04Panel .pc04-filter-primary{display:flex;align-items:center;gap:12px;max-width:none;min-width:0;flex-wrap:wrap}
+#pc04Page #pc04Panel .pc04-filter-primary{display:flex;align-items:flex-end;gap:12px;max-width:none;min-width:0;flex-wrap:wrap}
 #pc04Page #pc04Panel .pc04-quick-search{display:flex;align-items:center;flex-direction:row;gap:9px;border:1px solid #c5d2df;border-radius:7px;padding:0 12px;flex:1;min-width:180px;max-width:360px;min-height:42px;color:#506780}
 #pc04Page #pc04Panel .pc04-quick-search input{border:0;padding:11px 0;min-height:42px;background:transparent;font-size:13px;font-weight:400;outline-offset:4px}
 #pc04Page #pc04Panel .pc04-compact-filter{font-size:0;gap:0;flex:none}
@@ -48,6 +48,7 @@
 #pc04Page #pc04Panel input.pc05-fixed-code{width:180px;max-width:100%;font-size:28px;font-weight:700;letter-spacing:.15em;text-align:center;color:#123d66;background:#edf3f9;font-variant-numeric:tabular-nums}
 @media(max-width:700px){#pc04Page #pc04Panel .pc04-depot-picker{width:100%}}
 #pc04Page #pc04Panel .pc04-compact-filter select{width:168px;min-height:44px;font-size:12px;font-weight:400;color:#506780}
+#pc04Page #pc04Panel .pc04-compact-filter.pc04-count-period{gap:4px;color:#506780;font-size:12px;font-weight:500}
 #pc04Page #pc04Panel .pc04-filter-advanced{margin:0;min-width:0}
 #pc04Page #pc04Panel .pc04-filter-advanced>summary{display:flex;align-items:center;min-height:44px;padding:10px 0;white-space:nowrap;font-size:12px;color:#506780;cursor:pointer}
 #pc04Page #pc04Panel .pc04-filter-advanced[open]{grid-column:1/-1}
@@ -58,8 +59,11 @@
 #pc04Page #pc04Panel .pc04-table tbody tr:hover{background:#f8fafc}
 #pc04Page #pc04Panel .pc04-table td{padding:19px 16px;font-size:12px}
 #pc04Page #pc04Panel .pc04-table td:last-child .pc04-edit{width:40px;min-width:40px;padding:8px;display:inline-flex;align-items:center;justify-content:center;color:#506780}
-#pc04Page #pc04Panel .pc04-table .pc04-contracts-table{min-width:1060px}
+#pc04Page #pc04Panel .pc04-table .pc04-contracts-table{min-width:1260px}
+#pc04Page #pc04Panel .pc04-table:focus-visible{outline:2px solid #819cb7;outline-offset:-2px}
 #pc04Page #pc04Panel .pc04-contracts-table [data-column=prestador]{min-width:176px}
+#pc04Page #pc04Panel .pc04-contracts-table [data-column=total-prestador]{box-sizing:border-box;width:124px;min-width:124px;text-align:center}
+#pc04Page #pc04Panel .pc04-contracts-table td[data-column=total-prestador]{color:#113d68;font-weight:650;font-variant-numeric:tabular-nums}
 #pc04Page #pc04Panel .pc04-contracts-table .pc04-person{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 #pc04Page #pc04Panel .pc04-contracts-table:has(.pc04-comment-flag) [data-column=prestador]{min-width:208px}
 #pc04Page #pc04Panel .pc04-provider-name{display:flex;align-items:center;gap:6px}
@@ -123,6 +127,7 @@
  #pc04Page #pc04Panel .pc04-quick-search{grid-column:1/-1;width:100%;max-width:none;min-width:0}
  #pc04Page #pc04Panel .pc04-compact-filter select{width:100%;font-size:11px}
  #pc04Page #pc04Panel .pc04-filter-primary>label:first-child{grid-column:1/-1}
+ #pc04Page #pc04Panel .pc04-compact-filter.pc04-count-period{grid-column:1/-1}
  #pc04Page #pc04Panel .pc04-filter-advanced>summary{min-height:32px;padding:5px 0}
  #pc04Page #pc04Panel .pc04-export-options{left:0;right:auto}
  #pc04Page #pc04Panel .pc04-summary-primary{grid-template-columns:1fr 1fr;gap:24px 16px}

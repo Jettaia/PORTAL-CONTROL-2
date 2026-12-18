@@ -62,7 +62,7 @@ async function actorDb(db,actor,write){
 }
 export const scope=(actor,user,alias='c')=>user.admin?'1=1':`EXISTS(SELECT 1 FROM Seguranca.UsuarioDeposito uf WHERE uf.UsuarioId=${identifier(actor)} AND uf.DepositoId=${alias}.DepositoId AND uf.RevogadoEmUtc IS NULL)`;
 // Financial permission grants the released view only inside assigned depots.
-const visibility=(actor,user)=>user.finance&&!user.admin?`(${scope(actor,user)} AND (${user.operational?'1=1':"c.Status='LIBERADA'"}))`:scope(actor,user);
+const visibility=(actor,user,alias='c')=>user.finance&&!user.admin?`(${scope(actor,user,alias)} AND (${user.operational?'1=1':alias+".Status='LIBERADA'"}))`:scope(actor,user,alias);
 export const responsibleScope=branch=>`((${roleSql('u.UsuarioId','ADMIN')} AND u.Perfil='ADMIN') OR ((${roleSql('u.UsuarioId','GESTOR')} OR ${localSupervisorSql('u.UsuarioId')}) AND EXISTS(SELECT 1 FROM Seguranca.UsuarioDeposito rf WHERE rf.UsuarioId=u.UsuarioId AND rf.DepositoId=${branch} AND rf.RevogadoEmUtc IS NULL)))`;
 const pendingHoursMatch="hs.ContratacaoId=c.ContratacaoId AND hs.Status='PENDENTE'";
 const pointTypes={ENTRADA:{label:'Entrada',planned:'InicioPrevisto',actual:'EntradaReal',origin:'EntradaOrigem'},SAIDA:{label:'Saida',planned:'FimPrevisto',actual:'SaidaReal',origin:'SaidaOrigem'}};
@@ -164,13 +164,16 @@ function depositIds(value){
  return [...new Set(value.trim().split(',').map(v=>identifier(v)))];
 }
 function listFilters(cfg,filters){
- keys(filters,['antes','numero','prestador','deposito','depositoId','depositoIds','centroCusto','gestor','dataServico','inicio','fim','valor','situacao']);
+ keys(filters,['antes','numero','prestador','deposito','depositoId','depositoIds','centroCusto','gestor','dataServico','inicio','fim','valor','situacao','periodoContagem']);
  if(filters.depositoIds!==undefined&&filters.depositoId!==undefined)fail('FILTRO_INVALIDO');
  const predicates=[];
  for(const [key,raw] of Object.entries(filters)){
   if(typeof raw!=='string')fail('FILTRO_INVALIDO');
   const value=raw.trim();if(!value||key==='antes')continue;
-  if(key==='numero')predicates.push('c.Numero='+identifier(value));
+  if(key==='periodoContagem'){
+   if(!['historico','15','30','90','6m'].includes(value))fail('FILTRO_INVALIDO');
+  }
+  else if(key==='numero')predicates.push('c.Numero='+identifier(value));
   else if(key==='depositoId')predicates.push('c.DepositoId='+identifier(value));
   else if(key==='depositoIds')predicates.push('c.DepositoId IN('+depositIds(value).join(',')+')');
   else if(key==='inicio')predicates.push("c.DataServico>='"+date(value)+"'");
@@ -184,6 +187,12 @@ function listFilters(cfg,filters){
  }
  if(filters.inicio?.trim()&&filters.fim?.trim()&&filters.inicio.trim()>filters.fim.trim())fail('PERIODO_FILTRO_INVALIDO');
  return predicates.length?' AND '+predicates.join(' AND '):'';
+}
+function providerCountPeriod(period){
+ if(period==='historico')return '';
+ const end=`CONVERT(date,'${serviceDay.format(new Date())}',23)`;
+ const start=period==='6m'?`DATEADD(month,-6,${end})`:`DATEADD(day,${1-Number(period)},${end})`;
+ return ` AND h.DataServico BETWEEN ${start} AND ${end}`;
 }
 const listPointColumns=Object.values(pointTypes).map(({label})=>`,ponto${label}.EventoId Ponto${label}EventoId,
  CASE WHEN c.Status='ABERTA' AND ponto${label}.Previsto IS NOT NULL AND ponto${label}.EventoId IS NULL THEN 1 ELSE 0 END Ponto${label}Pendente`).join('');
@@ -208,12 +217,17 @@ function contractListRow({ValorTotal,MotivoContratacao,PontoEntradaEventoId,Pont
  return {...row,MotivoContratacao:operational&&yes(row.NoEscopoOperacional)?MotivoContratacao??null:null,Observacoes:observacoes};
 }
 export async function list(cfg,actor,antes,filters={}){
- const filtered=listFilters(cfg,filters),situation=filters.situacao?.trim();
+ const filtered=listFilters(cfg,filters),situation=filters.situacao?.trim(),countPeriod=filters.periodoContagem?.trim();
  const before=antes===undefined?'':` AND c.ContratacaoId<${identifier(antes)}`;
  return transaction(cfg,actor,null,false,async(db,user)=>{
   const depotAccess=scope(actor,user),access=user.director&&situation===readyForRelease?'1=1':visibility(actor,user);
   const matching=`FROM Operacao.Contratacao c${joins}${pointJoins} WHERE ${access}${filtered}${situationFilter(cfg,user,situation)}`;
   const notesVisible='pagina.NoEscopoOperacional=1';
+  const countColumn=countPeriod?`,CASE WHEN ${notesVisible} THEN historico.Total END TotalContratacoesPrestador`:'';
+  // Only aggregate the history for providers on the current page, within the reader's normal scope.
+  const countJoin=countPeriod?`OUTER APPLY(SELECT COUNT(*) Total FROM Operacao.Contratacao h
+   WHERE h.PrestadorId=pagina.PrestadorId AND ${notesVisible} AND h.Status<>'CANCELADA'
+   AND ${visibility(actor,user,'h')}${providerCountPeriod(countPeriod)}) historico`:'';
   const showProviderComment=user.operational&&cfg.prestadorComentarios===true;
   const commentColumns=showProviderComment?',pc.Tipo PrestadorComentarioTipo,pc.Texto PrestadorComentarioTexto':'';
   const commentJoin=showProviderComment?`LEFT JOIN Cadastro.PrestadorComentario pc ON pc.PrestadorId=pagina.PrestadorId AND ${notesVisible}`:'';
@@ -234,8 +248,8 @@ export async function list(cfg,actor,antes,filters={}){
   ), Pagina AS (
    SELECT TOP(201) ${columns},${operationSituation(cfg.fin01,user)} Situacao,CASE WHEN ${depotAccess} THEN 1 ELSE 0 END NoEscopoOperacional${user.operational?listPointColumns:''}
     ${matching}${before} ORDER BY c.ContratacaoId DESC
-  ) SELECT pagina.*,total.ValorTotal${notesColumns}${commentColumns} FROM ConsultaTotal total LEFT JOIN Pagina pagina ON 1=1
-   ${notesJoins} ${commentJoin} ORDER BY pagina.ContratacaoId DESC`);
+  ) SELECT pagina.*,total.ValorTotal${notesColumns}${commentColumns}${countColumn} FROM ConsultaTotal total LEFT JOIN Pagina pagina ON 1=1
+   ${notesJoins} ${commentJoin} ${countJoin} ORDER BY pagina.ContratacaoId DESC`);
   const valorTotal=rows[0]?.ValorTotal??'0.00';
   const registros=rows[0]?.ContratacaoId==null?[]:rows.slice(0,200).map(row=>contractListRow(row,user.operational));
   return {pc04:true,podeOperar:user.operational,podeLiberar:user.canRelease,registros,valorTotal,proximaPagina:rows.length>200?String(registros.at(-1).ContratacaoId):null};

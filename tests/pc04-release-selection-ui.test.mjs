@@ -19,7 +19,7 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  const rows=[{Valor:'1200.20'},{},{SaidaReal:null},{HorarioPendenteId:8},{Status:'LIBERADA'},{Status:'CANCELADA'},{PagoEmUtc:'2026-12-04T10:00'},{LiberacaoBloqueada:true},{Valor:'0.40'},{},{}]
   .map((overrides,index)=>({...base,ContratacaoId:index+1,Numero:index+1,Prestador:'Prestador '+(index+1),...overrides}));
  const longMotive='Reforço de pessoal para a segunda equipe de recebimento e conferência. '.repeat(8).trim();
- Object.assign(rows[0],{MotivoContratacao:longMotive,EntradaOrigem:'TOKEN',SaidaOrigem:'MANUAL',
+ Object.assign(rows[0],{MotivoContratacao:longMotive,EntradaOrigem:'TOKEN',SaidaOrigem:'MANUAL',TotalContratacoesPrestador:4,
   Observacoes:[{tipo:'ENTRADA_JUSTIFICADA',motivo:'A equipe aguardou liberação na portaria.'},{tipo:'HORARIOS',motivo:'A saída foi conferida pela supervisão.'}]});
  rows[3].Observacoes=[{tipo:'HORARIO_SOL',motivo:'O tablet estava indisponível no encerramento do turno e os horários foram encaminhados para conferência.'}];
  rows[4].Observacoes=[{tipo:'HORARIO_APROV',motivo:'Horários confirmados.'}];
@@ -71,8 +71,9 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  assert.equal(await page.getByText('Consulte os serviços e acompanhe cada contratação.',{exact:true}).count(),0);
  assert.equal(await page.getByText('Serviços contratados, do agendamento à liberação.',{exact:true}).count(),0);
  const table=page.getByRole('region',{name:'Lista de contratações'});
- assert.deepEqual(await table.locator('th[data-column]').allTextContents(),['Contratação / prestador','Motivo da contratação','Serviço','Horário trabalhado','Valor (R$)','Observações','Situação','Ações']);
+ assert.deepEqual(await table.locator('th[data-column]').allTextContents(),['Contratação / prestador','Total de contratações','Motivo da contratação','Serviço','Horário trabalhado','Valor (R$)','Observações','Situação','Ações']);
  const firstContract=table.locator('tr[data-contract="1"]');
+ assert.equal(await firstContract.locator('[data-column=total-prestador]').innerText(),'4');
  const motive=firstContract.locator('[data-column=motivo]');
  const real=firstContract.locator('[data-column=horario]');
  const observations=firstContract.locator('[data-column=observacoes]');
