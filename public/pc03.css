@@ -1,5 +1,20 @@
 /* Prestadores: desenho C aprovado, com criação no modal B. */
 #cadastrosPage.provider-mode>.b24a-panel{background:transparent;border:0;box-shadow:none;padding:0}
+#dashboard #pc03Panel .pc03-comment{display:grid;gap:10px;max-width:none;margin:26px 0 0;padding:20px;border:1px solid #dbe3ec;border-radius:9px;background:#f8fafc}
+#dashboard #pc03Panel .pc03-comment [hidden],#dashboard #pc03Panel .pc03-comment[hidden]{display:none}
+#pc03Panel .pc03-comment h3{margin:0 0 4px;color:#113d68;font-size:16px}
+#dashboard #pc03Panel .pc03-comment fieldset{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 4px;border:0;padding:0;min-width:0}
+#dashboard #pc03Panel .pc03-comment :is(legend,label){margin:0;color:#3a536c;font-size:12px;font-weight:600}
+#dashboard #pc03Panel .pc03-comment legend{padding:0 0 6px}
+#dashboard #pc03Panel .pc03-comment fieldset label{display:inline-flex;align-items:center;gap:6px;padding:7px 10px;border:1px solid #dbe3ec;background:#fff;border-radius:6px;cursor:pointer}
+#dashboard #pc03Panel .pc03-comment input[type=radio]{width:15px;min-height:15px;margin:0;accent-color:#113d68}
+#dashboard #pc03Panel .pc03-comment label:has([value=POSITIVO]:checked){background:#edf7f1;border-color:#96c5ac;color:#19634b}
+#dashboard #pc03Panel .pc03-comment label:has([value=NEGATIVO]:checked){background:#fdf0ee;border-color:#dfa6a1;color:#9b3f3e}
+#dashboard #pc03CommentText{width:100%;box-sizing:border-box;margin:0;resize:vertical;font:inherit;font-size:13px}
+#pc03Panel .pc03-comment-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px}
+#pc03Panel .pc03-comment-actions p{margin:0 auto 0 0;color:#3a536c;font-size:12px}
+#pc03Panel .pc03-comment-actions p:empty{display:none}
+#dashboard #pc03Panel .pc03-comment [data-remove]{color:#9b3f3e;background:#fff;border-color:#ebcfcd}
 #cadastrosPage.provider-mode :is(#b24Message,#b24Table){display:none}
 #pc03Panel{color:var(--jc-ink,#17324d)}
 #pc03Panel .pc03-top{display:flex;justify-content:flex-end;gap:10px;margin-bottom:24px}

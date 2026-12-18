@@ -1,4 +1,9 @@
 import {pilotDatabase} from '../src/pilot-target.js';
+export async function providerCommentsReady(cfg,db){
+ if(!cfg.pc03)return false;
+ const [row]=await db.query("SELECT CASE WHEN OBJECT_ID(N'Cadastro.PrestadorComentario',N'U') IS NOT NULL THEN 1 ELSE 0 END Pronto");
+ return Number(row?.Pronto)===1;
+}
 export async function clientesReady(cfg, db) {
  if(!cfg.pc01||!cfg.pc02)return false;
  const [row]=await db.query("SELECT CASE WHEN OBJECT_ID(N'Cadastro.Cliente',N'U') IS NOT NULL AND OBJECT_ID(N'Cadastro.ClienteDeposito',N'U') IS NOT NULL THEN 1 ELSE 0 END Pronto");

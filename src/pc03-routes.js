@@ -11,4 +11,7 @@ export function mountProviders(app,cfg,{session,sameOrigin},service=providers){
  app.put('/api/b24a/chapas/:id/depositos/:deposito',sameOrigin,session,async(req,res)=>{
   try{res.json(await service.link(cfg,req.user.id,req.rawSession,id(req.params.id),id(req.params.deposito),req.body));}catch(e){error(res,e);}
  });
+ if(cfg.prestadorComentarios)app.put('/api/b24a/chapas/:id/comentario',sameOrigin,session,async(req,res)=>{
+  try{res.json({ok:true,resultado:await service.saveComment(cfg,req.user.id,req.rawSession,id(req.params.id),req.body)});}catch(e){error(res,e);}
+ });
 }

@@ -214,6 +214,9 @@ export async function list(cfg,actor,antes,filters={}){
   const depotAccess=scope(actor,user),access=user.director&&situation===readyForRelease?'1=1':visibility(actor,user);
   const matching=`FROM Operacao.Contratacao c${joins}${pointJoins} WHERE ${access}${filtered}${situationFilter(cfg,user,situation)}`;
   const notesVisible='pagina.NoEscopoOperacional=1';
+  const showProviderComment=user.operational&&cfg.prestadorComentarios===true;
+  const commentColumns=showProviderComment?',pc.Tipo PrestadorComentarioTipo,pc.Texto PrestadorComentarioTexto':'';
+  const commentJoin=showProviderComment?`LEFT JOIN Cadastro.PrestadorComentario pc ON pc.PrestadorId=pagina.PrestadorId AND ${notesVisible}`:'';
   const contextJoin=user.operational&&cfg.contratacaoContexto?`LEFT JOIN Operacao.ContratacaoContexto contexto ON contexto.ContratacaoId=pagina.ContratacaoId AND ${notesVisible}`:'';
   const notesColumns=user.operational?`,${contextJoin?'contexto.Observacao':'NULL'} MotivoContratacao,
    CONVERT(nvarchar(800),JSON_VALUE(entrada.DetalhesJson,'$.motivo')) MotivoEntrada,
@@ -231,8 +234,8 @@ export async function list(cfg,actor,antes,filters={}){
   ), Pagina AS (
    SELECT TOP(201) ${columns},${operationSituation(cfg.fin01,user)} Situacao,CASE WHEN ${depotAccess} THEN 1 ELSE 0 END NoEscopoOperacional${user.operational?listPointColumns:''}
     ${matching}${before} ORDER BY c.ContratacaoId DESC
-  ) SELECT pagina.*,total.ValorTotal${notesColumns} FROM ConsultaTotal total LEFT JOIN Pagina pagina ON 1=1
-   ${notesJoins} ORDER BY pagina.ContratacaoId DESC`);
+  ) SELECT pagina.*,total.ValorTotal${notesColumns}${commentColumns} FROM ConsultaTotal total LEFT JOIN Pagina pagina ON 1=1
+   ${notesJoins} ${commentJoin} ORDER BY pagina.ContratacaoId DESC`);
   const valorTotal=rows[0]?.ValorTotal??'0.00';
   const registros=rows[0]?.ContratacaoId==null?[]:rows.slice(0,200).map(row=>contractListRow(row,user.operational));
   return {pc04:true,podeOperar:user.operational,podeLiberar:user.canRelease,registros,valorTotal,proximaPagina:rows.length>200?String(registros.at(-1).ContratacaoId):null};

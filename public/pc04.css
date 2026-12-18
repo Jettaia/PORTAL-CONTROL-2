@@ -61,6 +61,15 @@
 #pc04Page #pc04Panel .pc04-table .pc04-contracts-table{min-width:1060px}
 #pc04Page #pc04Panel .pc04-contracts-table [data-column=prestador]{min-width:176px}
 #pc04Page #pc04Panel .pc04-contracts-table .pc04-person{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#pc04Page #pc04Panel .pc04-contracts-table:has(.pc04-comment-flag) [data-column=prestador]{min-width:208px}
+#pc04Page #pc04Panel .pc04-provider-name{display:flex;align-items:center;gap:6px}
+#pc04Page #pc04Panel [data-comment-tone=POSITIVO]{--pc04-comment-ink:#19634b;--pc04-comment-chip:#d9efe2}
+#pc04Page #pc04Panel [data-comment-tone=NEGATIVO]{--pc04-comment-ink:#9b3f3e;--pc04-comment-chip:#f7dedb}
+#pc04Page #pc04Panel button.pc04-comment-flag{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:24px;min-height:24px;margin:0;padding:0 4px;border:1px solid transparent;border-radius:50%;background:transparent;color:var(--pc04-comment-ink);font-size:16px;font-weight:700;line-height:1}
+#pc04Page #pc04Panel button.pc04-comment-flag:is(:hover,:focus-visible){border-color:currentColor;color:var(--pc04-comment-ink)}
+#pc04Page #pc04Panel .pc04-provider-comment{width:min(480px,calc(100vw - 32px))}
+#pc04Page #pc04Panel .pc04-comment-type{display:inline-block;padding:4px 9px;border-radius:5px;background:var(--pc04-comment-chip);color:var(--pc04-comment-ink)}
+#pc04Page #pc04Panel .pc04-comment-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
 #pc04Page #pc04Panel .pc04-contracts-table [data-column=motivo]{width:17%;min-width:142px}
 #pc04Page #pc04Panel .pc04-contracts-table :is([data-column=servico],[data-column=horario]){min-width:116px}
 #pc04Page #pc04Panel .pc04-contracts-table td:is([data-column=servico],[data-column=horario])>small{font-size:inherit}

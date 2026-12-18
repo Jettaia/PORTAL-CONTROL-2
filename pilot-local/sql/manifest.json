@@ -1,5 +1,5 @@
 {
-  "version": "1.34.0-point-justification",
+  "version": "1.35.0-provider-comment",
   "purpose": "PILOTO_LOCAL_FINANCEIRO_CONTRATACOES",
   "files": [
     {
@@ -296,6 +296,11 @@
       "file": "55-contract-point-justification.sql",
       "source": "pilot-local/contract-point-justification.sql",
       "sha256": "9b85b0f5d692ffd1522170830e0b9f948ca09b8ca2da35d8892d195a7f181cdf"
+    },
+    {
+      "file": "56-provider-comment.sql",
+      "source": "pilot-local/provider-comment.sql",
+      "sha256": "75eaa3df91f9f167a6fdea06f22b25f3f11dec61d572b5baec202e9bce83dab3"
     }
   ]
 }

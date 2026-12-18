@@ -20,7 +20,7 @@ test('prestadores C: lateral, popup B, CC, contratos, rascunho, permissões e se
   return route.fulfill({json:{registros:[],podeEditar:true}});
  });
  await page.goto(`http://127.0.0.1:${server.address().port}`,{waitUntil:'domcontentloaded',timeout:30000});await page.locator('#dashboard').waitFor({state:'visible'});await page.locator('[data-page=chapas]').click();
- const list=page.locator('#pc03List .pc03-row'),edit=page.locator('#pc03Edit form'),modal=page.locator('#pc03NewDialog');await list.first().waitFor();
+ const list=page.locator('#pc03List .pc03-row'),edit=page.locator('#pc03Editor form'),modal=page.locator('#pc03NewDialog');await list.first().waitFor();
  assert.equal(await list.count(),2);assert.equal(await edit.getByLabel('Nome completo',{exact:true}).inputValue(),'André Ferreira');
  assert.match(await edit.locator('fieldset').textContent(),/GuarulhosCC-001/);assert.equal(await page.locator('#pc03Panel .pc03-count').count(),0);
  await edit.getByLabel('Telefone (opcional)',{exact:true}).fill('Rascunho');await page.locator('#pc03New').click();await modal.waitFor();

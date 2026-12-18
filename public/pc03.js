@@ -32,9 +32,68 @@
   return {form,populate,fields};
  }
  const inline=buildEditor($('pc03Editor'),false),creation=buildEditor($('pc03NewEditor'),true);
- function lock(value){busy=value;panel.querySelectorAll('button,input,select').forEach(e=>e.disabled=value);}
+ const commentForm=make('form',undefined,'pc03-comment');
+ commentForm.hidden=true;
+ commentForm.innerHTML=`<h3>Comentário a respeito do prestador</h3>
+ <fieldset><legend>Tipo de comentário</legend>
+ <label><input type="radio" name="tipo" value="POSITIVO" required><span aria-hidden="true">✓</span> Positivo</label>
+ <label><input type="radio" name="tipo" value="NEGATIVO" required><span aria-hidden="true">!</span> Negativo</label>
+ </fieldset>
+ <label for="pc03CommentText">Comentário</label>
+ <textarea id="pc03CommentText" name="texto" rows="3" maxlength="500" required placeholder="Descreva o que aconteceu"></textarea>
+ <div class="pc03-comment-actions"><p role="status"></p><button type="button" data-remove hidden>Remover comentário</button><button type="submit" class="pc03-primary">Salvar comentário</button></div>`;
+ $('pc03Edit').append(commentForm);
+ const commentText=commentForm.elements.texto,commentStatus=commentForm.querySelector('[role=status]'),removeComment=commentForm.querySelector('[data-remove]');
+ function populateComment(row){
+  commentForm.hidden=!row||data?.podeComentar!==true;
+  commentForm.reset();
+  commentForm.elements.tipo.value=row?.ComentarioTipo||'';
+  commentText.value=row?.ComentarioTexto||'';
+  commentText.setCustomValidity('');
+  removeComment.hidden=!row?.ComentarioVersao;
+  commentStatus.textContent='';
+ }
+ commentText.addEventListener('input',()=>commentText.setCustomValidity(''));
+ commentForm.addEventListener('submit',event=>{
+  event.preventDefault();
+  const texto=commentText.value.trim();
+  if(!texto){commentText.setCustomValidity('Informe um comentário.');commentText.reportValidity();return;}
+  saveComment(commentForm.elements.tipo.value,texto);
+ });
+ removeComment.addEventListener('click',()=>saveComment(null,null));
+ async function saveComment(tipo,texto){
+  if(busy||!current||commentForm.hidden)return;
+  const row=data.registros.find(r=>String(r.PrestadorId)===String(selected));
+  if(!row)return;
+  const token=epoch,removing=tipo===null;
+  lock(true);
+  commentStatus.textContent=removing?'Removendo comentário…':'Salvando comentário…';
+  try{
+   await window.jettaEnsureRecentMfa();
+   if(token!==epoch)return;
+   const {resultado}=await api('/api/b24a/chapas/'+encodeURIComponent(row.PrestadorId)+'/comentario',{
+    method:'PUT',headers:{'Content-Type':'application/json','x-jetta-request':'web'},
+    body:JSON.stringify({tipo,texto,versao:row.ComentarioVersao??null})
+   });
+   if(token!==epoch)return;
+   Object.assign(row,resultado);
+   populateComment(row);
+   commentStatus.textContent=removing?'Comentário removido.':'Comentário salvo.';
+  }catch(error){
+   if(token===epoch)commentStatus.textContent=({
+    COMENTARIO_INVALIDO:'Selecione um tipo e informe um comentário de até 500 caracteres.',
+    COMENTARIO_ALTERADO_ATUALIZE:'Outra pessoa alterou este comentário. Atualize o cadastro e tente novamente.',
+    PRESTADOR_INDISPONIVEL:'Prestador indisponível no seu acesso.',
+    PERMISSAO_NEGADA:'Seu perfil não pode editar este comentário.'
+   })[error.message]||error.message;
+  }finally{
+   if(token===epoch){lock(false);if(removing&&removeComment.hidden)commentForm.querySelector('input').focus();}
+  }
+ }
+ function lock(value){busy=value;panel.querySelectorAll('button,input,select,textarea').forEach(e=>e.disabled=value);}
  function select(row){selected=row?.PrestadorId??null;$('pc03Badge').textContent=row?(active(row.Ativo)?'● Ativo':'● Inativo'):'';$('pc03Badge').className=row?'pc03-badge '+(active(row.Ativo)?'on':'off'):'';
   const editable=!!row&&canEdit(row);inline.populate(editable?row:null);inline.form.hidden=!editable;const readOnly=$('pc03ReadOnly');readOnly.replaceChildren();readOnly.hidden=editable;
+  populateComment(row);
   if(row&&!editable){readOnly.append(make('h3',row.Nome),make('p',formatDocument(row.CPF)),make('p',row.Telefone||'—'));for(const f of data.depositos.filter(f=>data.vinculos.some(v=>String(v.PrestadorId)===String(row.PrestadorId)&&String(v.DepositoId)===String(f.DepositoId))))readOnly.append(make('p',depotLabel(f)));}
   else if(!row)readOnly.append(make('p','Selecione um prestador.','pc03-empty'));
  }
@@ -47,7 +106,7 @@
  }
  function render(preferred){const old=$('pc03DepotFilter').value;$('pc03DepotFilter').replaceChildren(new Option('Todos os depósitos',''));for(const f of data.depositos)$('pc03DepotFilter').append(new Option(depotLabel(f),String(f.DepositoId)));$('pc03DepotFilter').value=old;
   $('pc03New').hidden=data.podeEditar===false;select(data.registros.find(r=>String(r.PrestadorId)===String(preferred??selected))||data.registros[0]);renderList();}
- async function load({after='',preferred}={}){const token=++epoch;lock(true);message('Consultando prestadores…');$('pc03New').hidden=true;data=null;inline.form.hidden=true;$('pc03ReadOnly').replaceChildren();$('pc03List').replaceChildren();
+ async function load({after='',preferred}={}){const token=++epoch;lock(true);message('Consultando prestadores…');$('pc03New').hidden=true;data=null;inline.form.hidden=true;populateComment(null);$('pc03ReadOnly').replaceChildren();$('pc03List').replaceChildren();
   try{const result=await api('/api/b24a/chapas');if(token!==epoch||!current)return;data=result;render(preferred);message(after||(!data.registros.length?'Nenhum prestador encontrado.':''));}
   catch(error){if(token===epoch&&current){message(error.message);$('pc03List').replaceChildren(make('p','Consulta indisponível.','pc03-empty'));}}
   finally{if(token===epoch)lock(false);}
@@ -61,7 +120,7 @@
  $('pc03New').onclick=()=>{if(busy||!data||data.podeEditar===false)return;creation.populate(null);message('',true);dialog.showModal();creation.fields.nome.focus();};
  $('pc03NewClose').onclick=()=>{if(!busy){dialog.close();creation.populate(null);message('',true);}};dialog.addEventListener('cancel',event=>{event.preventDefault();$('pc03NewClose').click();});
  $('pc03Reload').onclick=()=>{if(!busy)load();};$('pc03Search').oninput=()=>{if(data&&!busy)renderList();};$('pc03DepotFilter').onchange=()=>{if(data&&!busy)renderList();};
- function clear(){epoch++;current=false;data=null;selected=null;filter='';dialog.close();inline.populate(null);creation.populate(null);$('pc03ReadOnly').replaceChildren();$('pc03List').replaceChildren();$('pc03Filters').replaceChildren();$('pc03Search').value='';$('pc03DepotFilter').replaceChildren();$('pc03New').hidden=true;$('pc03Badge').textContent='';message('');message('',true);lock(false);}
+ function clear(){epoch++;current=false;data=null;selected=null;filter='';dialog.close();inline.populate(null);creation.populate(null);populateComment(null);$('pc03ReadOnly').replaceChildren();$('pc03List').replaceChildren();$('pc03Filters').replaceChildren();$('pc03Search').value='';$('pc03DepotFilter').replaceChildren();$('pc03New').hidden=true;$('pc03Badge').textContent='';message('');message('',true);lock(false);}
  const host=document.getElementById('cadastrosPage');
  window.addEventListener('jetta:auth',event=>{enabled=event.detail?.pc03===true;clear();panel.hidden=true;host?.classList.remove('provider-mode');});
  window.addEventListener('jetta:cadastro',event=>{const show=enabled&&event.detail==='chapas';if(!show)clear();current=show;panel.hidden=!show;host?.classList.toggle('provider-mode',show);if(show){const m=document.getElementById('b24Message');if(m)m.textContent='';load();}});

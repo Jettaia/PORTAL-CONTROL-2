@@ -10,13 +10,21 @@ const body={nome:'Pessoa Teste',cpf:'123.456.789-01',telefone:'',cnpj:'',deposit
 // Execute actual HTTP routes + production service. Only SQL transport is scripted.
 test('PC-03 API e serviço real: CPF único, escopo, edição, vínculo e rollback',async t=>{
  const app=express();app.use(express.json());
- mountProviders(app,{pc01:true,pc02:true,pc03:true},{session:(req,res,next)=>{if(!req.get('x-user'))return res.sendStatus(401);req.user={id:req.get('x-user')};req.rawSession='test-session';next();},sameOrigin:(req,res,next)=>req.get('origin')==='http://local.test'?next():res.sendStatus(403)});
+ mountProviders(app,{pc01:true,pc02:true,pc03:true,prestadorComentarios:true},{session:(req,res,next)=>{if(!req.get('x-user'))return res.sendStatus(401);req.user={id:req.get('x-user')};req.rawSession='test-session';next();},sameOrigin:(req,res,next)=>req.get('origin')==='http://local.test'?next():res.sendStatus(403)});
  const server=app.listen(0,'127.0.0.1');await new Promise(r=>server.once('listening',r));t.after(()=>server.close());
  const call=(suffix='',data,method=data?'POST':'GET',headers={})=>fetch(`http://127.0.0.1:${server.address().port}/api/b24a/chapas${suffix}`,{method,headers:{'content-type':'application/json',origin:'http://local.test','x-user':'1',...headers},...(data?{body:JSON.stringify(data)}:{})});
  assert.equal((await call('',body,'POST',{'x-user':''})).status,401);
  assert.equal((await call('',body,'POST',{origin:'http://evil.test'})).status,403);
  const manager={UsuarioId:1,Adm:0,Gestor:1},admin={UsuarioId:1,Adm:1,Gestor:1};
+ const coordinator={...manager,Coordenador:1},commentPath='/7/comentario',comment={tipo:'POSITIVO',texto:'Chegou no horário.',versao:null};
+ const savedComment={ComentarioTipo:'POSITIVO',ComentarioTexto:comment.texto,ComentarioVersao:'00000000000007D1'};
  const scenarios=[
+  {name:'gestor não edita comentário',suffix:commentPath,method:'PUT',data:comment,status:403,sql:[[],[{R:0}],[manager],[{V:1}]]},
+  {name:'coordenador não comenta prestador fora do escopo',suffix:commentPath,method:'PUT',data:comment,status:404,sql:[[],[{R:0}],[coordinator],[{V:1}],[]],inspect:statements=>assert.match(statements.at(-1),/Seguranca\.UsuarioDeposito/)},
+  {name:'comentário em branco não abre SQL',suffix:commentPath,method:'PUT',data:{...comment,texto:'  '},status:400,sql:[]},
+  {name:'coordenador salva comentário em separado',suffix:commentPath,method:'PUT',data:comment,status:200,sql:[[],[{R:0}],[coordinator],[{V:1}],[person],[],[savedComment],[]],check:r=>assert.deepEqual(r.resultado,savedComment),inspect:statements=>assert.match(statements.at(-1),/PC03_COMENTARIO_SALVAR/)},
+  {name:'comentário concorrente exige versão atual',suffix:commentPath,method:'PUT',data:comment,status:409,sql:[[],[{R:0}],[coordinator],[{V:1}],[person],[savedComment]],check:r=>assert.equal(r.erro,'COMENTARIO_ALTERADO_ATUALIZE')},
+  {name:'falha de auditoria reverte remoção do comentário',suffix:commentPath,method:'PUT',data:{tipo:null,texto:null,versao:savedComment.ComentarioVersao},status:503,sql:[[],[{R:0}],[coordinator],[{V:1}],[person],[savedComment],[],Error('audit fail')]},
   {name:'campo único aceita CPF formatado',data:{nome:body.nome,documento:'123.456.789-01',telefone:'',depositos:[1]},status:201,sql:[[],[{R:0}],[manager],[{V:1}],[{DepositoId:1}],[],[person],[],[]]},
   {name:'campo único aceita CNPJ sem CPF separado',data:{nome:'Empresa Teste',documento:'12.345.678/0001-90',telefone:'',depositos:[1]},status:201,sql:[[],[{R:0}],[manager],[{V:1}],[{DepositoId:1}],[],[{...person,CPF:'12345678000190'}],[],[]],check:r=>assert.equal(r.resultado.CPF,'12345678000190'),inspect:statements=>assert.ok(statements.some(s=>s.includes('nvarchar(14)')))},
   ...['','123','123456789012','abc12345678901'].map(documento=>({name:'documento inválido '+documento,data:{nome:body.nome,documento,depositos:[1]},status:400,sql:[]})),

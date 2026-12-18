@@ -58,6 +58,29 @@
  const content=make('div'),detail=make('section');detail.id='pc04Detail';
  let activeTab='resumo',writing=false,dialogBody,dialogTitle,dialogCaption,dialogTabs,dialogFooter,returnFocus;
  const dialog=make('dialog');dialog.id='pc04Dialog';dialog.className='pc04-dialog';dialog.setAttribute('aria-labelledby','pc04DialogTitle');
+ const commentDialog=make('dialog');commentDialog.className='pc04-dialog pc04-provider-comment';commentDialog.setAttribute('aria-labelledby','pc04ProviderCommentTitle');
+ const commentTypes={POSITIVO:{label:'Positivo',icon:'✓'},NEGATIVO:{label:'Negativo',icon:'!'}};
+ function closeProviderComment(){if(commentDialog.open)commentDialog.close();commentDialog.replaceChildren();}
+ function providerCommentFlag(row){
+  const type=row.PrestadorComentarioTipo;
+  if(!Object.hasOwn(commentTypes,type)||!row.PrestadorComentarioTexto)return null;
+  const {label,icon}=commentTypes[type];
+  const flag=button(icon,()=>{
+   const header=make('header'),identity=make('div'),title=make('h2','Comentário do coordenador');
+   header.className='pc04-dialog-header';title.id='pc04ProviderCommentTitle';
+   const close=button('×',closeProviderComment);close.className='pc04-close';close.setAttribute('aria-label','Fechar comentário');close.autofocus=true;
+   identity.append(title,make('p',row.Prestador));header.append(identity,close);
+   const body=make('div'),badge=make('strong',label),text=make('p',row.PrestadorComentarioTexto);
+   body.className='pc04-dialog-body';badge.className='pc04-comment-type';text.className='pc04-comment-text';
+   body.append(badge,text);commentDialog.dataset.commentTone=type;
+   commentDialog.replaceChildren(header,body);commentDialog.showModal();
+  });
+  flag.className='pc04-comment-flag';flag.dataset.commentTone=type;
+  flag.title='Ver comentário '+label.toLowerCase();flag.setAttribute('aria-label',flag.title+' de '+row.Prestador);
+  flag.setAttribute('aria-haspopup','dialog');
+  return flag;
+ }
+ commentDialog.addEventListener('cancel',event=>{event.preventDefault();closeProviderComment();});
  const dialogMessage=()=>dialogBody?.prepend(message);
  const tabLabels={resumo:'Resumo',tokens:'Entrada e saída',horarios:'Horários',deposito:'Depósito',valor:'Valor',cancelamento:'Cancelamento',historico:'Histórico'};
  const detailRoute=()=>{const parts=location.hash.slice(1).split('/');return parts[0]==='contratacoes'&&/^[1-9]\d*$/.test(parts[1]||'')?{id:parts[1],tab:Object.hasOwn(tabLabels,parts[2])?parts[2]:'resumo'}:null;};
@@ -268,7 +291,7 @@
  function disableSection(section){section.classList.add('pc04-locked');for(const control of section.querySelectorAll('button,input,select,textarea')){control.dataset.unavailable='true';control.disabled=true;}}
  function approvalQueue(rows){const section=make('section');section.id='pc04ManualQueue';section.className='pc04-card pc04-approvals';section.append(make('h3','Horários aguardando aprovação'));if(!rows.length)section.append(make('p','Nenhum horário aguardando aprovação.'));for(const r of rows){const item=make('article');item.className='pc04-approval-item';item.append(make('h4','Contratação '+r.Numero+' · '+r.Prestador+' · '+r.Deposito),make('p','Solicitante: '+(r.Solicitante||'—')),make('p','Entrada: '+displayTime(r.EntradaReal)+' · Saída: '+displayTime(r.SaidaReal)),make('p',r.Motivo),button('Abrir solicitação '+r.SolicitacaoId,()=>open(r.ContratacaoId,'horarios')));section.append(item);}return section;}
  function approvalDetails(data,blocked){for(const r of data.solicitacoesHorarios||[]){const section=make('section');section.className='pc04-card pc04-approval-item';section.append(make('h3','Solicitação de horários #'+r.SolicitacaoId),make('p','Situação: '+r.Status),make('p','Solicitante: '+(r.Solicitante||'—')),make('p','Entrada solicitada: '+displayTime(r.EntradaReal)),make('p','Saída solicitada: '+displayTime(r.SaidaReal)),make('h4','Justificativa'),make('p',r.Motivo));if(r.Status==='PENDENTE'){section.classList.add('pc04-approval-pending');section.append(make('p','Aguardando aprovação da supervisão. Os horários válidos só mudam após a aprovação.'));if(data.podeAprovarHorarios===true&&!blocked){const actions=make('div');actions.className='pc04-approval-actions';for(const [approve,label,text]of [[true,'Aprovar horários','Horários aprovados.'],[false,'Negar horários','Horários negados. Os horários válidos foram preservados.']]){const b=button(label,()=>write('/api/pc04/contratacoes/'+encodeURIComponent(record.ContratacaoId)+'/horarios/'+encodeURIComponent(r.SolicitacaoId)+'/decidir',{versao:Number(record.Versao),aprovar:approve},text));if(!approve)b.className='pc04-danger';actions.append(b);}section.append(actions);}}detail.append(section);}}
- function mount(){panel.replaceChildren();panel.append(message,content,dialog,exclusionDialog,releaseDialog);}
+ function mount(){panel.replaceChildren();panel.append(message,content,dialog,exclusionDialog,releaseDialog,commentDialog);}
  function createDialog(){if(busy||!catalog?.podeOperar)return;clearTimeout(filterTimer);record=null;activeTab='resumo';const create=creation();create.querySelector('h3')?.remove();detail.replaceChildren(create);message.textContent='';openDialog('Nova contratação','','create');dialogTabs.hidden=true;}
  function depotPicker(){
   const picker=make('details');picker.className='pc04-depot-picker';const summary=make('summary');summary.setAttribute('aria-label','Filtrar por depósitos');
@@ -683,7 +706,8 @@
    if(canRelease){const selection=tr.insertCell();selection.className='pc04-release-select';selection.append(releaseCheckbox(r));}
    const cell=(key,...children)=>{const td=tr.insertCell();td.dataset.column=key;td.append(...children);return td;};
    const name=button(r.Prestador||'—',()=>open(r.ContratacaoId));name.className='pc04-person';
-   cell('prestador',name,make('small','#'+r.Numero+(r.Tipo?' · '+r.Tipo:'')));
+   const flag=providerCommentFlag(r),identity=make('div');identity.className='pc04-provider-name';identity.append(name);if(flag)identity.append(flag);
+   cell('prestador',identity,make('small','#'+r.Numero+(r.Tipo?' · '+r.Tipo:'')));
    cell('motivo',listReason(r.MotivoContratacao));
    cell('servico',...listSchedule(r.DataServico,r.InicioPrevisto,r.FimPrevisto));
    const actualDay=(r.EntradaReal||r.SaidaReal)?.slice(0,10);
@@ -756,8 +780,8 @@
  }
  const writeAction=(action,body,success)=>record&&write('/api/pc04/contratacoes/'+encodeURIComponent(record.ContratacaoId)+'/'+action,{versao:Number(record.Versao),...body},success);
  async function write(url,body,success){if(busy)return;writing=true;const revision=epoch;lock(true);message.textContent='Verificando autorização...';let saved=false;try{if(window.jettaEnsureRecentMfa)await window.jettaEnsureRecentMfa();if(revision!==epoch)return;const result=await api(url,body);saved=true;window.dispatchEvent(new Event('jetta:notifications-refresh'));if(revision!==epoch)return;if(url==='/api/pc04/contratacoes')pageCursor=null;await list(revision);if(revision!==epoch)return;const data=await api('/api/pc04/contratacoes/'+encodeURIComponent(result.resultado.ContratacaoId));if(revision!==epoch)return;renderDetail(data);message.textContent=typeof success==='function'?success(result.resultado):success;}catch(err){if(revision===epoch)message.textContent=(saved?'Operação salva; atualize a consulta. ':'Operação recusada: ')+err.message;}finally{if(revision===epoch){writing=false;lock(false);}}}
- window.addEventListener('jetta:auth',e=>{closeRelease(true);clearReleaseSelection();closeExclusion(true);exclusionRequests=[];canExclude=false;canRejectExclusion=false;closeDialog(true,!!e.detail&&(!account||String(account.id)===String(e.detail.id)));clearTimeout(filterTimer);account=e.detail||null;filters={};filterDraft={};pc05=false;epoch++;catalog=null;record=null;pageCursor=null;busy=false;content.replaceChildren();detail.replaceChildren();message.textContent='';});
- const host=document.getElementById('pc04Page');if(host)new MutationObserver(()=>{if(host.hidden){closeRelease(true);clearReleaseSelection();closeExclusion(true);closeDialog(true);clearTimeout(filterTimer);epoch++;busy=false;}}).observe(host,{attributes:true,attributeFilter:['hidden']});
+ window.addEventListener('jetta:auth',e=>{closeProviderComment();closeRelease(true);clearReleaseSelection();closeExclusion(true);exclusionRequests=[];canExclude=false;canRejectExclusion=false;closeDialog(true,!!e.detail&&(!account||String(account.id)===String(e.detail.id)));clearTimeout(filterTimer);account=e.detail||null;filters={};filterDraft={};pc05=false;epoch++;catalog=null;record=null;pageCursor=null;busy=false;content.replaceChildren();detail.replaceChildren();message.textContent='';});
+ const host=document.getElementById('pc04Page');if(host)new MutationObserver(()=>{if(host.hidden){closeProviderComment();closeRelease(true);clearReleaseSelection();closeExclusion(true);closeDialog(true);clearTimeout(filterTimer);epoch++;busy=false;}}).observe(host,{attributes:true,attributeFilter:['hidden']});
 
  window.addEventListener('jetta:pc04',load);mount();
 })();
