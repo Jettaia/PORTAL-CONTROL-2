@@ -163,7 +163,8 @@
  const serviceDay=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'});
  Object.assign(errors,{
   DATA_RETROATIVA_SOMENTE_ADMIN:'Somente administradores podem registrar uma data de serviço anterior a hoje. Solicite o lançamento ao admin.',
-  MOTIVO_RETROATIVO_OBRIGATORIO:'Informe a justificativa da data retroativa.'
+  MOTIVO_RETROATIVO_OBRIGATORIO:'Informe a justificativa da data retroativa.',
+  SAIDA_REAL_JA_REGISTRADA:'A saída já foi registrada. Informe o horário de saída para salvar o ajuste.'
  });
  function historyDate(value){if(!value)return null;const raw=String(value),date=new Date(/(?:Z|[+-]\d{2}:\d{2})$/i.test(raw)?raw:raw+'Z');return Number.isFinite(date.getTime())?date:null;}
  function historySection(events){const section=make('section');section.className='pc04-card pc04-history';section.append(make('h3','Histórico'));const list=make('ol');list.className='pc04-history-list';
@@ -768,7 +769,36 @@
    }
 
    if(pc05&&data.pc05===true){const block=make('section');block.className='pc04-card';block.append(make('h3','Código de entrada e saída'),make('p','O prestador usa os quatro primeiros dígitos do CPF no tablet para registrar a entrada e, depois, a saída. O código é sempre o mesmo e não precisa ser gerado.'));const code=make('input');code.type='text';code.readOnly=true;code.value=data.codigoRegistro||'';code.setAttribute('aria-label','Código para entrada e saída');code.className='pc05-fixed-code';block.append(code);if(!data.codigoRegistro)block.append(make('p','Confira o CPF no cadastro do prestador.'));const rows=make('div');rows.className='pc04-token-rows';for(const [title,value,note]of [['Entrada',r.EntradaReal,'Aguardando registro de entrada'],['Saída',r.SaidaReal,r.EntradaReal?'Aguardando registro de saída':'Disponível após o registro de entrada']]){const line=make('div'),description=make('div');description.append(make('h4',title),make('p',value?'Registrada às '+String(value).slice(11,16):note));line.append(description);rows.append(line);}block.append(rows);if(pending)block.append(make('p','O registro no tablet aguarda a decisão da supervisão sobre os horários.'));detail.append(block);}
-   {const time=form('Horários reais manuais'),f=time.form,entry=field(f,'entradaReal','Entrada real','datetime-local'),exit=field(f,'saidaReal','Saída real','datetime-local'),reason=field(f,'motivoHorario','Motivo dos horários manuais','textarea');entry.value=r.EntradaReal?String(r.EntradaReal).slice(0,16):'';exit.value=r.SaidaReal?String(r.SaidaReal).slice(0,16):'';const save=button('Salvar horários manuais');save.type='submit';f.append(save);if(!released&&!pending)time.section.append(make('p',(data.podeRegistrarHorariosDireto??(data.podeAprovarHorarios===true&&[account?.perfil,...(account?.funcoes||[])].some(role=>['ADMIN','COORDENADOR'].includes(role))))?'Os horários serão registrados diretamente, sem necessidade de aprovação.':'Os horários enviados serão analisados pela supervisão antes de valerem.'));f.addEventListener('submit',e=>{e.preventDefault();if(released||pending)return;writeAction('horarios',{entradaReal:entry.value,saidaReal:exit.value,motivo:reason.value.trim()},result=>result.HorarioSolicitado?'Horários enviados para aprovação da supervisão.':'Horários manuais registrados.');});if(released||pending)disableSection(time.section);detail.append(time.section);}
+   {
+    const time=form('Horários reais manuais'),f=time.form;
+    const entry=field(f,'entradaReal','Entrada real','datetime-local');
+    const exit=field(f,'saidaReal','Saída real','datetime-local',!!r.SaidaReal);
+    entry.value=r.EntradaReal;exit.value=r.SaidaReal;
+    exit.onChange(()=>{
+     const {dateInput,timeInput}=exit;
+     dateInput.required=!!(r.SaidaReal||timeInput.value);
+     timeInput.required=!!(r.SaidaReal||dateInput.value);
+     exit.sync();
+    });
+    if(!r.SaidaReal&&!released&&!pending){
+     const hint=make('p',data.pc05&&data.codigoRegistro?'Deixe a saída em branco para o prestador bater o ponto.':'Deixe a saída em branco para registrar só a entrada.');
+     hint.id='pc04_saidaReal_hint';
+     exit.dateInput.setAttribute('aria-describedby',hint.id);exit.timeInput.setAttribute('aria-describedby',hint.id);
+     f.append(hint);
+    }
+    const reason=field(f,'motivoHorario','Motivo dos horários manuais','textarea');
+    const save=button('Salvar horários manuais');save.type='submit';f.append(save);
+    if(!released&&!pending)time.section.append(make('p',(data.podeRegistrarHorariosDireto??(data.podeAprovarHorarios===true&&[account?.perfil,...(account?.funcoes||[])].some(role=>['ADMIN','COORDENADOR'].includes(role))))?'Os horários serão registrados diretamente, sem necessidade de aprovação.':'Os horários enviados serão analisados pela supervisão antes de valerem.'));
+    f.addEventListener('submit',e=>{
+     e.preventDefault();if(released||pending)return;
+     const saidaReal=exit.value||null;
+     writeAction('horarios',{entradaReal:entry.value,saidaReal,motivo:reason.value.trim()},result=>{
+      if(result.HorarioSolicitado)return saidaReal?'Horários enviados para aprovação da supervisão.':'Entrada enviada para aprovação da supervisão.';
+      return saidaReal?'Horários manuais registrados.':'Entrada manual registrada. Saída pendente.';
+     });
+    });
+    if(released||pending)disableSection(time.section);detail.append(time.section);
+   }
    const revise=form('Revisão do valor'),rv=field(revise.form,'novoValor','Novo valor (R$)'),rr=field(revise.form,'motivoRevisao','Motivo da revisão','textarea');rv.inputMode='decimal';rv.maxLength=19;rv.value=displayMoney(r.Valor);if(!released)comparison(revise.form,rv,()=>({depositoId:String(r.DepositoId),tipoServicoId:String(r.TipoServicoId),dataServico:r.DataServico,contratacaoId:String(r.ContratacaoId)}));const rb=button('Revisar valor');rb.type='submit';revise.form.append(rb);revise.form.addEventListener('submit',e=>{e.preventDefault();if(released)return;let value;try{value=money(rv.value);}catch(err){message.textContent=err.message;return;}writeAction('revisar',{valor:value,motivo:rr.value.trim()},'Valor revisado.');});if(released)disableSection(revise.section);detail.append(revise.section);
    const cancel=form('Cancelamento da contratação'),cr=field(cancel.form,'motivoCancelamento','Motivo do cancelamento','textarea'),cb=button('Cancelar contratação');cb.type='submit';cb.className='pc04-danger';cancel.form.append(cb);cancel.form.addEventListener('submit',e=>{e.preventDefault();if(released)return;writeAction('cancelar',{motivo:cr.value.trim()},'Contratação cancelada. Histórico preservado.');});if(released)disableSection(cancel.section);detail.append(cancel.section);
   }

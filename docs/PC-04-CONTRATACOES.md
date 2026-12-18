@@ -63,3 +63,13 @@ Comandos desta rodada:
 - `Get-Service -Name '*SQL*'` — nenhum serviço retornado. Não foi iniciado runtime persistente, instalado banco ou alterado dado operacional. Testes usaram servidores efêmeros locais e dados controlados.
 
 Condição de retomada do aceite integrado: disponibilizar SQL Server local isolado e executar a prova descartável com `PC04_SQL_TESTS=YES` e `PC04_SQL_SERVER=localhost` ou instância local explícita. Ela deve demonstrar persistência/releitura, constraints, concorrência, sessões reais e isolamento entre filiais. Sem essa prova, não declarar aprovação integrada de autorização, persistência nem produção. LAD permanece indisponível conforme diagnóstico registrado acima; esta rodada é QA automatizado pelo principal, não uma nova revisão LAD ou por subagente.
+
+## Entrada manual com saída pendente — 18/12/2026
+
+Em **Horários → Horários reais manuais**, informe a entrada real e o motivo e deixe a saída em branco. O gestor envia a entrada para aprovação da supervisão. Os perfis com permissão de lançamento direto registram a entrada imediatamente. Com a entrada gravada, o prestador pode bater a saída pelo apontamento do depósito. A liberação para pagamento continua exigindo as duas batidas e as justificativas aplicáveis. Uma saída já registrada precisa ser informada ao salvar outro ajuste manual.
+
+A migração 57 torna a saída opcional na tabela de solicitações de horários, preservando as solicitações anteriores. Instalações novas recebem a migração pelo manifesto. Atualizações de instalações existentes exigem a migração antes de iniciar a aplicação nova. No piloto local, o atualizador é `node scripts/upgrade-manual-entry-only.mjs`.
+
+- `node --test integration/pc04.integration.mjs integration/pc05.integration.mjs` com opt-in em SQL Server local descartável. Seis testes passaram. A prova cobre a migração com solicitação pendente anterior, aprovação da entrada do gestor, lançamento direto pelo administrador, recusa ao financeiro, batida de saída pelo prestador e liberação somente após a saída.
+- `node --test tests/pc04-hours-ui.test.mjs tests/pc04.test.mjs tests/pc05-fixed-code.test.mjs tests/pc05.test.mjs tests/chapa-production.test.mjs pilot-local/unit.test.mjs` passou os 139 testes. A prova de interface cobre a saída em branco, o bloqueio quando só a data da saída foi preenchida e o lançamento de entrada e saída no mesmo formulário.
+- A suíte antiga `integration/manual-hours.integration.mjs` falhou antes de exercitar o fluxo, na preparação de uma contratação com data retroativa sem motivo. O cenário novo foi provado nas suítes integradas acima. Revisão independente sem achados materiais. Migração operacional e publicação pendentes.

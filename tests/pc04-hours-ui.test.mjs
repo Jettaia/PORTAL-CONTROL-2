@@ -68,7 +68,16 @@ test('PC04: criar e editar com hora digitável preserva layout, payload e bloque
  assert.equal(writes.at(-1).payload.motivo,'Data corrigida a pedido da operação.');
  await page.getByRole('tab',{name:'Histórico',exact:true}).click();await page.getByText('Data corrigida a pedido da operação.',{exact:false}).waitFor();
  await page.getByRole('tab',{name:'Horários',exact:true}).click();
- await date('Entrada real').fill('2026-11-15');await hour('Entrada real').fill('0845');await date('Saída real').fill('2026-11-16');await hour('Saída real').fill('0015');await page.locator('#pc04_motivoHorario').fill('Ajuste conferido.');
+ await date('Entrada real').fill('2026-11-15');await hour('Entrada real').fill('0845');await page.locator('#pc04_motivoHorario').fill('Ajuste conferido.');
+ const saveManual=page.getByRole('button',{name:'Salvar horários manuais',exact:true});
+ await date('Saída real').fill('2026-11-16');
+ const beforeManual=writes.length;
+ await saveManual.click();assert.equal(writes.length,beforeManual,'Uma saída parcialmente preenchida deve bloquear o envio.');
+ await date('Saída real').fill('');
+ await saveManual.click();await page.getByText('Entrada manual registrada. Saída pendente.',{exact:true}).waitFor();
+ assert.equal(writes.at(-1).payload.entradaReal,'2026-11-15T08:45');assert.equal(writes.at(-1).payload.saidaReal,null);
+ assert.equal(await hour('Entrada real').inputValue(),'08:45');assert.equal(await hour('Saída real').inputValue(),'');
+ await date('Saída real').fill('2026-11-16');await hour('Saída real').fill('0015');await page.locator('#pc04_motivoHorario').fill('Ajuste conferido.');
  await page.getByRole('button',{name:'Salvar horários manuais',exact:true}).click();await page.getByText('Horários manuais registrados.',{exact:true}).waitFor();assert.equal(writes.at(-1).payload.entradaReal,'2026-11-15T08:45');assert.equal(writes.at(-1).payload.saidaReal,'2026-11-16T00:15');
  await page.screenshot({path:'artifacts/pc04-hours/edit-desktop.png'});await page.setViewportSize({width:390,height:844});assert.equal(await dialog.locator('.pc04-dialog-body').evaluate(e=>e.scrollWidth>e.clientWidth),false);await page.screenshot({path:'artifacts/pc04-hours/edit-mobile.png'});
  record.Status='LIBERADA';await page.reload();await page.getByRole('tab',{name:'Horários',exact:true}).click();assert.equal(await hour('Entrada prevista').isDisabled(),true);assert.equal(await hour('Entrada real').isDisabled(),true);

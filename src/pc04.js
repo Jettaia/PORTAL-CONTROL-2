@@ -18,17 +18,27 @@ function timestamp(value){
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d$/.test(value))fail('HORARIO_INVALIDO');
  date(value.slice(0,10));return value;
 }
-function period(start,end,serviceDate,allowNextDayStart=false){
+function period(start,end,serviceDate){
  timestamp(start);timestamp(end);if(end<=start)fail('PERIODO_INVALIDO');
- if(serviceDate){
-  const next=new Date(serviceDate+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);
-  const nextDay=next.toISOString().slice(0,10),startDay=start.slice(0,10);
-  if((startDay!==serviceDate&&!(allowNextDayStart&&startDay===nextDay))||end.slice(0,10)>nextDay)fail('PERIODO_INVALIDO');
- }
+ if(serviceDate)periodDates(start,end,serviceDate);
+}
+function periodDates(start,end,serviceDate,allowNextDayStart=false){
+ const next=new Date(serviceDate+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);
+ const nextDay=next.toISOString().slice(0,10),startDay=start.slice(0,10);
+ if((startDay!==serviceDate&&!(allowNextDayStart&&startDay===nextDay))||(end!==null&&end.slice(0,10)>nextDay))fail('PERIODO_INVALIDO');
+}
+function actualTimes(start,end){
+ if(end===null)timestamp(start);
+ else period(start,end);
 }
 function actualPeriod(start,end,contract){
+ if(end===null&&contract.SaidaReal)fail('SAIDA_REAL_JA_REGISTRADA',409);
  // A recorded entry stays valid for correcting the exit after planned hours are edited.
- period(start,end,contract.DataServico,start<=contract.FimPrevisto||start===contract.EntradaReal);
+ periodDates(start,end,contract.DataServico,start<=contract.FimPrevisto||start===contract.EntradaReal);
+}
+function manualHoursSet(start,end){
+ const entry=`EntradaReal='${start}:00',EntradaOrigem='MANUAL'`;
+ return end===null?entry:`${entry},SaidaReal='${end}:00',SaidaOrigem='MANUAL'`;
 }
 function reason(value,error='MOTIVO_OBRIGATORIO'){if(typeof value!=='string'||!value.trim()||value.trim().length>800)fail(error);return value.trim();}
 function retroactiveReason(user,serviceDate,motivo,previousDate){
@@ -353,7 +363,8 @@ export async function change(cfg,actor,token,id,action,body){
  identifier(id);const fields={previstos:['inicioPrevisto','fimPrevisto','motivo'],horarios:['entradaReal','saidaReal','motivo'],conferir:[],revisar:['valor','motivo'],cancelar:['motivo']};
  if(!Object.hasOwn(fields,action))fail('ACAO_INVALIDA');keys(body,['versao',...fields[action]]);version(body.versao);
  const why=['conferir','previstos'].includes(action)?null:reason(body.motivo),amount=action==='revisar'?money(body.valor):null;
- if(action==='horarios')period(body.entradaReal,body.saidaReal);
+ const saidaReal=body.saidaReal===''?null:body.saidaReal??null;
+ if(action==='horarios')actualTimes(body.entradaReal,saidaReal);
  if(action==='previstos')period(body.inicioPrevisto,body.fimPrevisto,timestamp(body.inicioPrevisto).slice(0,10));
  return transaction(cfg,actor,token,true,async(db,user)=>{
   if(action==='conferir'&&!user.canRelease)fail('LIBERACAO_SEM_PERMISSAO',403);
@@ -372,16 +383,17 @@ export async function change(cfg,actor,token,id,action,body){
    motivo=retroactiveReason(user,serviceDate,body.motivo,previous.DataServico);
    set=`DataServico='${serviceDate}',InicioPrevisto='${body.inicioPrevisto}:00',FimPrevisto='${body.fimPrevisto}:00'`;
   }else if(action==='horarios'){
-   actualPeriod(body.entradaReal,body.saidaReal,previous);
+   actualPeriod(body.entradaReal,saidaReal,previous);
    if(!user.admin&&!user.coordinator){
-    const request=(await db.query(`INSERT Operacao.ContratacaoHorarioSolicitacao(ContratacaoId,EntradaReal,SaidaReal,Motivo,SolicitanteId) OUTPUT inserted.SolicitacaoId VALUES(${identifier(id)},'${body.entradaReal}:00','${body.saidaReal}:00',${s(why,800)},${identifier(actor)})`))[0];
+    const exitSql=saidaReal===null?'NULL':`'${saidaReal}:00'`;
+    const request=(await db.query(`INSERT Operacao.ContratacaoHorarioSolicitacao(ContratacaoId,EntradaReal,SaidaReal,Motivo,SolicitanteId) OUTPUT inserted.SolicitacaoId VALUES(${identifier(id)},'${body.entradaReal}:00',${exitSql},${s(why,800)},${identifier(actor)})`))[0];
     if(!request)throw Error('Solicitacao nao persistida');
     await db.query(`UPDATE Operacao.Contratacao SET Versao=Versao+1 WHERE ContratacaoId=${identifier(id)} AND Versao=${body.versao}`);
     if(cfg.pc05)await invalidateTokens(db,id);
-    await event(db,actor,id,'HORARIO_SOL',{solicitacaoId:String(request.SolicitacaoId),entradaReal:body.entradaReal,saidaReal:body.saidaReal,motivo:why});
+    await event(db,actor,id,'HORARIO_SOL',{solicitacaoId:String(request.SolicitacaoId),entradaReal:body.entradaReal,saidaReal,motivo:why});
     return {...await record(db,actor,user,id,true),HorarioSolicitado:true};
    }
-   set=`EntradaReal='${body.entradaReal}:00',SaidaReal='${body.saidaReal}:00',EntradaOrigem='MANUAL',SaidaOrigem='MANUAL',${unrelease}`;
+   set=`${manualHoursSet(body.entradaReal,saidaReal)},${unrelease}`;
   }else if(action==='conferir'){
    assertReleaseReady(previous);
    let solicitacaoId;
@@ -396,7 +408,7 @@ export async function change(cfg,actor,token,id,action,body){
   await db.query(`UPDATE Operacao.Contratacao SET ${set},Versao=Versao+1 WHERE ContratacaoId=${identifier(id)} AND Versao=${body.versao}`);
   if(action==='cancelar'&&previous.HorarioPendenteId)await db.query(`UPDATE Operacao.ContratacaoHorarioSolicitacao SET Status='CANCELADA',DecididoPor=${identifier(actor)},DecididoEmUtc=SYSUTCDATETIME() WHERE ContratacaoId=${identifier(id)} AND Status='PENDENTE'`);
   if(cfg.pc05&&['horarios','cancelar','previstos'].includes(action))await invalidateTokens(db,id);
-  await event(db,actor,id,action.toUpperCase(),{antes:previous,motivo,...(action==='previstos'?{inicioPrevisto:body.inicioPrevisto,fimPrevisto:body.fimPrevisto,dataServico:body.inicioPrevisto.slice(0,10)}:{}),...(action==='horarios'?{entradaReal:body.entradaReal,saidaReal:body.saidaReal,origem:'MANUAL'}:{}),...(action==='revisar'?{valor:amount}:{})});
+  await event(db,actor,id,action.toUpperCase(),{antes:previous,motivo,...(action==='previstos'?{inicioPrevisto:body.inicioPrevisto,fimPrevisto:body.fimPrevisto,dataServico:body.inicioPrevisto.slice(0,10)}:{}),...(action==='horarios'?{entradaReal:body.entradaReal,saidaReal,origem:'MANUAL'}:{}),...(action==='revisar'?{valor:amount}:{})});
   return record(db,actor,user,id,true);
  });
 }
@@ -487,9 +499,12 @@ export async function decideHours(cfg,actor,token,id,requestId,body){
   if(previous.Status!=='ABERTA'||previous.PagoEmUtc)fail('CONTRATACAO_FECHADA',409);
   const request=(await db.query(`SELECT SolicitacaoId,SolicitanteId,Motivo,CONVERT(varchar(16),EntradaReal,126) EntradaReal,CONVERT(varchar(16),SaidaReal,126) SaidaReal FROM Operacao.ContratacaoHorarioSolicitacao WITH(UPDLOCK,HOLDLOCK) WHERE SolicitacaoId=${identifier(requestId)} AND ContratacaoId=${identifier(id)} AND Status='PENDENTE'`))[0];
   if(!request)fail('SOLICITACAO_INDISPONIVEL',409);
-  actualPeriod(request.EntradaReal,request.SaidaReal,previous);
+  if(body.aprovar){
+   actualTimes(request.EntradaReal,request.SaidaReal);
+   actualPeriod(request.EntradaReal,request.SaidaReal,previous);
+  }
   await db.query(`UPDATE Operacao.ContratacaoHorarioSolicitacao SET Status='${body.aprovar?'APROVADA':'NEGADA'}',DecididoPor=${identifier(actor)},DecididoEmUtc=SYSUTCDATETIME() WHERE SolicitacaoId=${identifier(requestId)} AND ContratacaoId=${identifier(id)} AND Status='PENDENTE'`);
-  await db.query(`UPDATE Operacao.Contratacao SET ${body.aprovar?`EntradaReal='${request.EntradaReal}:00',SaidaReal='${request.SaidaReal}:00',EntradaOrigem='MANUAL',SaidaOrigem='MANUAL',`:''}Versao=Versao+1 WHERE ContratacaoId=${identifier(id)} AND Versao=${body.versao}`);
+  await db.query(`UPDATE Operacao.Contratacao SET ${body.aprovar?manualHoursSet(request.EntradaReal,request.SaidaReal)+',':''}Versao=Versao+1 WHERE ContratacaoId=${identifier(id)} AND Versao=${body.versao}`);
   if(cfg.pc05&&body.aprovar)await invalidateTokens(db,id);
   await event(db,actor,id,body.aprovar?'HORARIO_APROV':'HORARIO_NEGADO',{solicitacaoId:String(requestId),solicitanteId:String(request.SolicitanteId),entradaReal:request.EntradaReal,saidaReal:request.SaidaReal,motivo:request.Motivo});
   return record(db,actor,user,id,true,false,'1=1');

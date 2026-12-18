@@ -11,6 +11,7 @@ import {createApp} from '../src/server.js';
 import {hashToken} from '../src/security.js';
 import {chromium} from 'playwright';
 import {ageReleaseFixture} from './contract-release-fixture.mjs';
+import {manualEntryOnlyReady} from '../pilot-local/runtime-config.mjs';
 
 test('PC05 CPF fixo: navegador/HTTP/SQL real sem emissão, replay, concorrência e saída',{
  skip:process.env.PC05_SQL_TESTS!=='YES'?'Requer PC05_SQL_TESTS=YES e servidor local explícito':false,timeout:180000
@@ -31,7 +32,7 @@ test('PC05 CPF fixo: navegador/HTTP/SQL real sem emissão, replay, concorrência
   const depot=(await expect(await call('/api/b24a/depositos',{cookie:admin,body:{nome:'Depósito CPF',centroCusto:'CC-A',rua:'Rua A',numero:'1',bairro:'Centro',cidade:'Campinas',estado:'SP',cep:'13010000'}}),201)).resultado.DepositoId;
   const service=(await expect(await call('/api/b24a/servicos',{cookie:admin,body:{nome:'Serviço CPF',descricao:''}}),201)).resultado.TipoServicoId;
   const today=(await db.query("SELECT CONVERT(varchar(10),SYSUTCDATETIME() AT TIME ZONE 'UTC' AT TIME ZONE 'E. South America Standard Time',23) Dia"))[0].Dia;
-  const create=async(name,cpf)=>{const p=(await expect(await call('/api/b24a/chapas',{cookie:admin,body:{nome:name,cpf,telefone:'',cnpj:'',depositos:[Number(depot)]}}),201)).resultado;return (await expect(await call('/api/pc04/contratacoes',{cookie:admin,body:{depositoId:Number(depot),gestorId:1,prestadorId:Number(p.PrestadorId),tipoServicoId:Number(service),inicioPrevisto:today+'T00:00',fimPrevisto:today+'T23:59',valor:'125.50'}}),201)).resultado;};
+  const create=async(name,cpf,planned={})=>{const p=(await expect(await call('/api/b24a/chapas',{cookie:admin,body:{nome:name,cpf,telefone:'',cnpj:'',depositos:[Number(depot)]}}),201)).resultado;return (await expect(await call('/api/pc04/contratacoes',{cookie:admin,body:{depositoId:Number(depot),gestorId:1,prestadorId:Number(p.PrestadorId),tipoServicoId:Number(service),inicioPrevisto:today+'T00:00',fimPrevisto:today+'T23:59',valor:'125.50',...planned}}),201)).resultado;};
   const contract=await create('Pessoa CPF','01234567890'),contractPath='/api/pc04/contratacoes/'+contract.ContratacaoId;
   const detail=()=>call(contractPath,{cookie:admin}).then(expect);assert.equal((await detail()).codigoRegistro,'0123');
   await expect(await call('/api/pc05/contratacoes/'+contract.ContratacaoId+'/tokens',{cookie:admin,body:{versao:1,tipo:'ENTRADA'}}),410);
@@ -188,6 +189,72 @@ test('PC05 CPF fixo: navegador/HTTP/SQL real sem emissão, replay, concorrência
     assert.equal(persisted.Saida,`${endDay}T07:25:01`);
     assert.deepEqual(errors,[]);
    });
+  });
+  await t.test('entrada manual aprovada e lançamento direto deixam a saída para o prestador',async()=>{
+   const session=async(perfil,depositos)=>{
+    const email=perfil.toLowerCase()+'@example.test';
+    await expect(await call('/api/pc01/usuarios',{cookie:admin,body:{nome:perfil,email,funcoes:[perfil],depositos,ativo:true,senha:password}}),201);
+    const response=await call('/api/auth/login',{body:{email,senha:password}});
+    await expect(response);return response.headers.get('set-cookie').split(';')[0];
+   };
+   const manager=await session('GESTOR',[Number(depot)]),finance=await session('FINANCEIRO',[Number(depot)]);
+   const [now]=await db.query(`SELECT CONVERT(varchar(16),DATEADD(minute,-2,h.Local),126) Entrada,
+    CONVERT(varchar(16),DATEADD(minute,-3,h.Local),126) EntradaDireta,CONVERT(varchar(16),h.Local,126) Saida
+    FROM (SELECT CONVERT(datetime2(0),SYSUTCDATETIME() AT TIME ZONE 'UTC' AT TIME ZONE 'E. South America Standard Time') Local) h`);
+   let row=await create('Prestador de entrada manual','87654321098',{inicioPrevisto:now.EntradaDireta,fimPrevisto:now.Saida,motivo:'Contratação de teste'});
+   const url='/api/pc04/contratacoes/'+row.ContratacaoId;
+   const read=()=>call(url,{cookie:admin}).then(expect);
+   const post=(suffix,cookie,body,status=200)=>call(url+suffix,{cookie,body:{versao:Number(row.Versao),...body}}).then(response=>expect(response,status));
+   const entry={entradaReal:now.Entrada,motivo:'Entrada conferida pela operação'};
+
+   // Exercise the upgrade with a pending two-punch request in the previous schema.
+   assert.equal(await manualEntryOnlyReady(db),true);
+   await db.query(`ALTER TABLE Operacao.ContratacaoHorarioSolicitacao DROP CONSTRAINT CK_HorarioSolicitado_Periodo;
+    ALTER TABLE Operacao.ContratacaoHorarioSolicitacao ALTER COLUMN SaidaReal datetime2(0) NOT NULL;
+    ALTER TABLE Operacao.ContratacaoHorarioSolicitacao WITH CHECK ADD CONSTRAINT CK_HorarioSolicitado_Periodo CHECK(SaidaReal>EntradaReal);`);
+   assert.equal(await manualEntryOnlyReady(db),false);
+   row=(await post('/horarios',manager,{...entry,saidaReal:now.Saida})).resultado;
+   const legacy=(await read()).solicitacoesHorarios;
+   assert.equal(legacy[0].SaidaReal,now.Saida);
+   const migration=fs.readFileSync(new URL('../pilot-local/sql/57-manual-entry-only.sql',import.meta.url),'utf8');
+   await db.beginTransaction();
+   try{
+    for(const batch of migration.split(/^\s*GO\s*$/im).filter(value=>value.trim()))await db.query(batch);
+    assert.equal(await manualEntryOnlyReady(db),true);
+    await db.commit();
+   }catch(error){await db.rollback();throw error;}
+   assert.deepEqual((await read()).solicitacoesHorarios,legacy);
+   row=(await post('/horarios/'+legacy[0].SolicitacaoId+'/decidir',admin,{aprovar:false})).resultado;
+
+   await post('/horarios',finance,entry,403);
+   await post('/horarios',manager,{...entry,saidaReal:'2000-01-01T08:00'},400);
+   row=(await post('/horarios',manager,entry)).resultado;
+   let data=await read();
+   const request=data.solicitacoesHorarios.find(item=>item.Status==='PENDENTE');
+   assert.equal(request.EntradaReal,entry.entradaReal);assert.equal(request.SaidaReal,null);
+   assert.equal(data.registro.EntradaReal,null);
+   await expect(await consume({codigo:'8765',requisicaoId:crypto.randomUUID()}),409);
+   const decision='/horarios/'+request.SolicitacaoId+'/decidir';
+   await post(decision,manager,{aprovar:true},403);
+   row=(await post(decision,admin,{aprovar:true})).resultado;
+   assert.equal(row.EntradaOrigem,'MANUAL');assert.equal(row.SaidaReal,null);assert.equal(row.SaidaOrigem,null);
+   assert.equal((await read()).registro.Situacao,'ABERTA');
+   const noExit=await post('/conferir',admin,{},409);
+   assert.equal(noExit.erro,'HORARIOS_REAIS_OBRIGATORIOS');
+
+   row=(await post('/horarios',admin,{...entry,entradaReal:now.EntradaDireta,saidaReal:null})).resultado;
+   assert.equal(row.EntradaReal,now.EntradaDireta);assert.equal(row.SaidaReal,null);
+   const link=(await expect(await call('/api/pc05/links-apontamento/'+depot+'/gerar',{cookie:admin,body:{}}))).link;
+   const linkKey=new URLSearchParams(link.split('#')[1]).get('chave');
+   await expect(await call('/api/pc05/apontamento',{linkKey,body:{codigo:'8765',requisicaoId:crypto.randomUUID()}}));
+   data=await read();row=data.registro;
+   assert.equal(row.EntradaReal,now.EntradaDireta);assert.equal(row.EntradaOrigem,'MANUAL');
+   assert.ok(row.SaidaReal);assert.equal(row.SaidaOrigem,'TOKEN');assert.equal(row.Valor,'125.50');
+   assert.equal(row.Situacao,'PRONTAS_PARA_LIBERAR');
+   const refused=await post('/horarios',admin,entry,409);
+   assert.equal(refused.erro,'SAIDA_REAL_JA_REGISTRADA');
+   assert.deepEqual((await read()).registro,row);
+   assert.equal((await post('/conferir',admin,{})).resultado.Status,'LIBERADA');
   });
   await expect(await call('/api/pc05/tablets/'+pair.tabletId+'/revogar',{cookie:admin,body:{}}));await expect(await consume({codigo:'0123'}),401);
  }finally{

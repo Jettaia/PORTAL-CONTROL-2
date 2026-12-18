@@ -1,5 +1,5 @@
 {
-  "version": "1.35.0-provider-comment",
+  "version": "1.36.0-manual-entry-only",
   "purpose": "PILOTO_LOCAL_FINANCEIRO_CONTRATACOES",
   "files": [
     {
@@ -301,6 +301,11 @@
       "file": "56-provider-comment.sql",
       "source": "pilot-local/provider-comment.sql",
       "sha256": "75eaa3df91f9f167a6fdea06f22b25f3f11dec61d572b5baec202e9bce83dab3"
+    },
+    {
+      "file": "57-manual-entry-only.sql",
+      "source": "pilot-local/manual-entry-only.sql",
+      "sha256": "218c7db1baac5a5c411fbb67cb28dccf62124e1f2ec82bd97708dadc25b95c6f"
     }
   ]
 }

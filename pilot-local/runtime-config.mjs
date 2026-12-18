@@ -55,6 +55,14 @@ export async function pointJustificationReady(db){
 export async function assertPointJustificationReady(cfg,db){
  if(cfg.pc04&&!await pointJustificationReady(db))throw Error('Justificativa de ponto pendente: aplique a migração 55 antes de iniciar o portal.');
 }
+export async function manualEntryOnlyReady(db){
+ const [row]=await db.query(`SELECT 1 Pronto FROM sys.columns
+  WHERE object_id=OBJECT_ID(N'Operacao.ContratacaoHorarioSolicitacao') AND name=N'SaidaReal' AND is_nullable=1`);
+ return Number(row?.Pronto)===1;
+}
+export async function assertManualEntryOnlyReady(cfg,db){
+ if(cfg.pc04&&!await manualEntryOnlyReady(db))throw Error('Entrada manual sem saída pendente: aplique a migração 57 antes de iniciar o portal.');
+}
 export async function assertContractExclusionReady(cfg,db){
  if(!cfg.pc04)return;
  const row=(await db.query("SELECT CASE WHEN OBJECT_ID(N'Operacao.ContratacaoExclusaoSolicitacao',N'U') IS NOT NULL AND OBJECT_ID(N'Operacao.ContratacaoNumeroExcluido',N'U') IS NOT NULL THEN 1 ELSE 0 END Pronto"))[0];

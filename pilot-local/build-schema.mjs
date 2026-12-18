@@ -67,6 +67,9 @@ export function buildSchema(){
  const providerCommentFile='56-provider-comment.sql';
  const providerComment=fs.readFileSync(path.join(here,'provider-comment.sql'),'utf8').replace('/*PILOT_GUARD*/',`IF NOT (${targetGuard}) THROW 55900,N'Destino do piloto recusado',1;`);
  fs.writeFileSync(path.join(output,providerCommentFile),providerComment);files.push({file:providerCommentFile,source:'pilot-local/provider-comment.sql',sha256:crypto.createHash('sha256').update(providerComment).digest('hex')});
- const metadata={version:'1.35.0-provider-comment',purpose:'PILOTO_LOCAL_FINANCEIRO_CONTRATACOES',files};fs.writeFileSync(path.join(output,'manifest.json'),JSON.stringify(metadata,null,2)+'\n');return metadata;
+ const manualEntryOnlyFile='57-manual-entry-only.sql';
+ const manualEntryOnly=fs.readFileSync(path.join(here,'manual-entry-only.sql'),'utf8').replace('/*PILOT_GUARD*/',`IF NOT (${targetGuard}) THROW 55900,N'Destino do piloto recusado',1;`);
+ fs.writeFileSync(path.join(output,manualEntryOnlyFile),manualEntryOnly);files.push({file:manualEntryOnlyFile,source:'pilot-local/manual-entry-only.sql',sha256:crypto.createHash('sha256').update(manualEntryOnly).digest('hex')});
+ const metadata={version:'1.36.0-manual-entry-only',purpose:'PILOTO_LOCAL_FINANCEIRO_CONTRATACOES',files};fs.writeFileSync(path.join(output,'manifest.json'),JSON.stringify(metadata,null,2)+'\n');return metadata;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))console.log(JSON.stringify({files:buildSchema().files.length}));
