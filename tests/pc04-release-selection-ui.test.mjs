@@ -91,7 +91,11 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  await table.locator('tr[data-contract="5"] [data-column=observacoes]').getByText('Horários confirmados.',{exact:true}).waitFor();
  await table.locator('tr[data-contract="3"] [data-column=horario]').getByText('22:15 – —',{exact:true}).waitFor();
  assert.equal(await release.isDisabled(),true);
- await checkbox(1).check();
+ const firstName=firstContract.getByText('Prestador 1',{exact:true});
+ await firstName.click();assert.equal(await checkbox(1).isChecked(),true);
+ assert.equal(await page.locator('#pc04Dialog').isVisible(),false);
+ await firstName.click();assert.equal(await checkbox(1).isChecked(),false);
+ await firstName.click();
  assert.equal(await selectAll.evaluate(input=>input.indeterminate),true);
  await selectAll.click();
  assert.equal(await selectAll.isChecked(),true);

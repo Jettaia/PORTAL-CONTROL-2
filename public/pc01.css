@@ -15,7 +15,7 @@
 #pc01Panel .pc01-toolbar>div{display:flex;gap:10px}
 #dashboard #pc01Panel #pc01RequestsOpen{display:flex;align-items:center;gap:10px;border-color:#dbe3ec;background:white;color:#506780;font-size:12px;font-weight:400}
 #pc01Panel #pc01RequestsCount{background:#fff1e4;color:#a45b22;font-size:10px;border-radius:4px;padding:2px 6px}
-#pc01Panel .pc01-surface{border:1px solid #dbe3ec;border-radius:12px;overflow:hidden;background:#fff}
+#pc01Panel .pc01-surface{border:1px solid #dbe3ec;border-radius:12px;overflow:clip;background:#fff}
 #pc01Panel .pc01-tools{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 20px;border-bottom:1px solid #e8edf3}
 #pc01Panel .pc01-status-tabs{display:flex;gap:3px;flex-wrap:wrap}
 #dashboard #pc01Panel .pc01-status-tabs button{background:transparent;border:0;border-radius:6px;color:#62778b;padding:9px 11px;font-size:12px;min-height:36px;font-weight:400}

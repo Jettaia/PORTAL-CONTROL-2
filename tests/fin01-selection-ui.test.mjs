@@ -53,7 +53,10 @@ test('financeiro seleciona contratações, preserva paginação e emite somente 
  await enter();assert.equal(await generate.isEnabled(),false);
  assert.equal(await selectedTotal.isVisible(),false);
  assert.equal(await toolbarTotal.isVisible(),false);
- await page.getByRole('checkbox',{name:'Selecionar contratação 1',exact:true}).check();
+ const firstName=page.getByText('Pessoa 1',{exact:true}),firstCheckbox=page.getByRole('checkbox',{name:'Selecionar contratação 1',exact:true});
+ await firstName.click();assert.equal(await firstCheckbox.isChecked(),true);
+ await firstName.click();assert.equal(await firstCheckbox.isChecked(),false);
+ await firstName.click();
  assert.equal(await selectedTotal.isVisible(),true,'O rodapé deve exibir o subtotal ao marcar uma contratação');
  assert.equal(await toolbarTotal.isVisible(),true,'A barra de ações deve exibir o subtotal ao marcar uma contratação');
  await assertTotals(/^Valor selecionado\s+R\$\s+120,10$/);
@@ -103,7 +106,10 @@ test('financeiro seleciona contratações, preserva paginação e emite somente 
  assert.deepEqual(issued,[1,3,3]);assert.equal(await page.getByRole('checkbox').count(),0);
  allowed=false;await enter();assert.equal(await generate.isVisible(),false);assert.equal(await page.getByRole('checkbox').count(),0);
  allowed=true;await enter();await page.setViewportSize({width:390,height:844});
- await page.getByRole('checkbox',{name:'Selecionar contratação 1',exact:true}).check();
+ const selectAllName=page.getByText('Selecionar todas',{exact:true});
+ await selectAllName.click();assert.equal(await selectAll.isChecked(),true);
+ await selectAllName.click();assert.equal(await selectAll.isChecked(),false);
+ await firstName.click();assert.equal(await firstCheckbox.isChecked(),true);
  await assertTotals(/R\$\s+120,10$/);
  await assertBesideButton();
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));

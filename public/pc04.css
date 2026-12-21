@@ -7,7 +7,6 @@
 
 /* Fidelity to the approved A: compact controls, quiet table, and one export popover. */
 #pc04Page #pc04Panel .pc04-table table{border:0;border-radius:0;overflow:visible}
-#pc04Page #pc04Panel .pc04-list-surface>.pc04-table{border:0;border-radius:0}
 #pc04Page #pc04Panel .pc04-table th{padding:16px}
 #pc04Page #pc04Panel #pc04Pane_tokens>.pc04-card>p{max-width:70ch;font-size:13px;line-height:1.65}
 #pc04Page #pc04Panel .pc04-toolbar .pc04-filter-actions button{flex:0 0 auto}
@@ -66,6 +65,7 @@
 #pc04Page #pc04Panel .pc04-contracts-table [data-column=total-prestador]{box-sizing:border-box;width:124px;min-width:124px;text-align:center}
 #pc04Page #pc04Panel .pc04-contracts-table td[data-column=total-prestador]{color:#113d68;font-weight:650;font-variant-numeric:tabular-nums}
 #pc04Page #pc04Panel .pc04-contracts-table .pc04-person{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#pc04Page #pc04Panel .pc04-contracts-table label.pc04-person{margin:0;cursor:pointer;font-weight:600}
 #pc04Page #pc04Panel .pc04-contracts-table:has(.pc04-comment-flag) [data-column=prestador]{min-width:208px}
 #pc04Page #pc04Panel .pc04-provider-name{display:flex;align-items:center;gap:6px}
 #pc04Page #pc04Panel [data-comment-tone=POSITIVO]{--pc04-comment-ink:#19634b;--pc04-comment-chip:#d9efe2}

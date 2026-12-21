@@ -25,6 +25,13 @@ test('usuários A: digitação, filtros, popups, cadastro, acessos, senha e sess
  });
  await page.goto(`http://127.0.0.1:${server.address().port}`,{waitUntil:'domcontentloaded',timeout:30000});await page.locator('#dashboard').waitFor({state:'visible'});await page.locator('[data-page=usuarios]').click();
  await page.locator('#pc01Search').waitFor();await page.locator('#pc01Users tbody tr').first().waitFor();const search=page.locator('#pc01Search'),modal=page.locator('#pc01AccountDialog');
+ const userTable=page.getByRole('region',{name:'Usuários cadastrados',exact:true});
+ const userScrollbar=page.getByRole('slider',{name:'Rolagem horizontal · Usuários cadastrados',exact:true});
+ await userScrollbar.waitFor({state:'hidden'});
+ await page.setViewportSize({width:390,height:500});
+ await userScrollbar.waitFor();await userScrollbar.press('End');
+ assert.ok(await userTable.evaluate(element=>element.scrollLeft>0));
+ await page.setViewportSize({width:1440,height:1000});await userScrollbar.waitFor({state:'hidden'});
  assert.equal(await page.locator('#pc01RoleFilter').getByRole('option',{name:'Diretor',exact:true}).count(),1);
  await search.focus();await search.pressSequentially('bruno',{delay:30});assert.equal(await search.inputValue(),'bruno');assert.equal(await page.locator('#pc01Users tbody tr').count(),1);
  await search.evaluate(e=>e.setSelectionRange(2,2));await search.press('X');assert.equal(await search.inputValue(),'brXuno');await search.press('Backspace');assert.equal(await search.inputValue(),'bruno');

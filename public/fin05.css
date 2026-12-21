@@ -9,7 +9,7 @@
 #fin05Page .fin05-movement{flex-direction:row;align-items:center;font-weight:400;gap:8px;margin-right:12px}
 #fin05Page .fin05-movement input{width:18px;height:18px;min-width:18px;padding:0;accent-color:#123656}
 #fin05Page .fin05-actions{align-items:center}
-#fin05Page .fin05-depot{margin:20px 0 28px;border:1px solid #dbe3ec;border-radius:8px;overflow:hidden;background:#fff}
+#fin05Page .fin05-depot{margin:20px 0 28px;border:1px solid #dbe3ec;border-radius:8px;overflow:clip;background:#fff}
 #fin05Page .fin05-depot-title{margin:0;font-size:1.1rem}
 #dashboard #fin05Page .fin05-depot-heading{display:flex;align-items:center;gap:12px;width:100%;min-height:54px;padding:16px 20px;background:#123656;color:#fff;border:0;border-bottom:3px solid #ed8b36;border-radius:0;text-align:left;font:inherit;cursor:pointer;box-sizing:border-box}
 #fin05Page .fin05-depot-name{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:700}
@@ -49,4 +49,4 @@
 #fin05Page .fin05-providers>thead th:nth-child(2){width:20%}
 #fin05Page .fin05-providers>thead th:nth-child(3){width:12%}
 #fin05Page .fin05-providers>thead th:nth-child(n+4){width:13.333%}
-#fin05Page .fin05-inline{box-sizing:border-box;width:100cqw;max-width:100%}
+#fin05Page .fin05-inline{box-sizing:border-box;position:sticky;left:0;width:100cqw;max-width:100%}

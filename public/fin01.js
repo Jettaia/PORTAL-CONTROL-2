@@ -92,15 +92,17 @@
     for(const row of rows){if(isEstimated(row))continue;if(checkbox.checked)selected.add(String(row.ContratacaoId));else selected.delete(String(row.ContratacaoId));}
     selectionControls();
    });
-   header.append(checkbox);
+   const label=el('label','Selecionar todas');label.htmlFor=checkbox.id;
+   header.append(checkbox,label);
   }
   const target=$('fin01Rows');target.replaceChildren();
   if(!rows.length){const tr=el('tr'),td=el('td','Nenhuma contratação encontrada para os filtros informados.');tr.setAttribute('role','row');td.setAttribute('role','cell');td.colSpan=headings.length-Number(header.hidden);tr.append(td);target.append(tr);}
   for(const row of rows){const tr=el('tr');tr.dataset.contract=row.ContratacaoId;tr.setAttribute('role','row');
+   let checkbox;
    if(canOperate){
     const td=el('td',undefined,'fin01-select-cell');
     if(!isEstimated(row)){
-     const checkbox=el('input');checkbox.type='checkbox';checkbox.dataset.fin01Select=String(row.ContratacaoId);
+     checkbox=el('input');checkbox.type='checkbox';checkbox.id='fin01SelectContract'+row.ContratacaoId;checkbox.dataset.fin01Select=String(row.ContratacaoId);
      checkbox.setAttribute('aria-label','Selecionar contratação '+row.Numero);
      checkbox.addEventListener('change',()=>{if(checkbox.checked)selected.add(String(row.ContratacaoId));else selected.delete(String(row.ContratacaoId));selectionControls();});
      td.append(checkbox);
@@ -108,7 +110,10 @@
     tr.append(td);
    }
    tr.append(el('td','#'+row.Numero,'fin01-number'));
-   const provider=el('td',undefined,'fin01-provider');provider.append(el('strong',row.Prestador),el('small',row.Deposito));
+   const provider=el('td',undefined,'fin01-provider'),providerName=el('strong',row.Prestador);
+   if(checkbox){const label=el('label');label.htmlFor=checkbox.id;label.append(providerName);provider.append(label);}
+   else provider.append(providerName);
+   provider.append(el('small',row.Deposito));
    const clients=el('td',undefined,'fin01-clients');
    if(row.Clientes?.length)clients.append(...row.Clientes.map(client=>el('div',client.Nome)));
    else clients.textContent='—';
@@ -184,6 +189,8 @@
  function batchControls(){ $('fin02BatchStart').hidden=!catalogOperate;$('fin02BatchStart').disabled=batchBusy;selectionControls(); }
  function batchTable(records,result=false){
   const scroll=el('div',undefined,'fin01-scroll'),table=el('table'),head=el('thead'),hr=el('tr'),body=el('tbody');
+  scroll.setAttribute('role','region');
+  scroll.setAttribute('aria-label',result?'Resultado dos recibos em lote':'Prévia dos recibos em lote');
   for(const label of result?['Contratação','Resultado','Detalhe']:['Contratação','Prestador','Depósito','Data do serviço','Valor liberado'])hr.append(el('th',label));head.append(hr);table.append(head,body);
   for(const r of records){const tr=el('tr');for(const value of result?[r.numero,{GERADO:'Gerado',JA_EMITIDO:'Já emitido',FALHA:'Falha'}[r.estado]||r.estado,batchErrors[r.erro]||r.erro||'']:[r.Numero,r.Prestador,r.Deposito,serviceDate(r.DataServico),amount(r.ValorLiberado)])tr.append(el('td',value));body.append(tr);}scroll.append(table);return scroll;
  }

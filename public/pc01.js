@@ -1,6 +1,8 @@
 (()=>{
  const $=id=>document.getElementById(id),panel=$('pc01Panel'),form=$('pc01Form');
  if(!panel||!form)return;
+ $('pc01Users').setAttribute('role','region');
+ $('pc01Users').setAttribute('aria-label','Usuários cadastrados');
  let epoch=0,editing=null,users=[],busy=false,enabled=false,passwordBusy=false,approving=null,branchCatalog=[],situation='';
  const roleNames={ADMIN:'ADM',DIRETOR:'Diretor',COORDENADOR:'Coordenador',GESTOR:'Gestor',FINANCEIRO:'Financeiro'};
  panel.classList.add('pc01-table-layout');panel.querySelector('.panel-title')?.remove();

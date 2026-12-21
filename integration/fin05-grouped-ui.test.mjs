@@ -87,6 +87,21 @@ test('FIN05 agrupado: expandir, paginar, imprimir, filtrar, erros e logout por p
     for(const width of [1440,390]){
      await page.setViewportSize({width,height:width===390?900:1050});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
      const bounds=await depot.boundingBox(),actionBounds=await detail.getByRole('button',{name:'Imprimir / salvar PDF',exact:true}).boundingBox();assert.ok(actionBounds.x>=bounds.x&&actionBounds.x+actionBounds.width<=bounds.x+bounds.width+1,'impressão deve caber na largura visível do depósito');
+     const detailScroll=detail.getByRole('region',{name:'Contratações de José da Silva',exact:true});
+     const detailBar=detail.getByRole('slider',{name:'Rolagem horizontal · Contratações de José da Silva',exact:true});
+     await detailBar.waitFor();
+     await detailScroll.evaluate(element=>window.scrollBy(0,element.getBoundingClientRect().top-innerHeight+260));
+     const innerBar=await detailBar.boundingBox();
+     assert.ok(innerBar.y>=0&&innerBar.y+innerBar.height<=(width===390?900:1050)+1,'barra do extrato acessível com linhas abaixo da tela');
+     assert.ok(await detailScroll.evaluate(element=>element.getBoundingClientRect().bottom>innerHeight));
+     await detailBar.press('End');assert.ok(await detailScroll.evaluate(element=>element.scrollLeft>0));
+     await detailBar.press('Home');assert.equal(await detailScroll.evaluate(element=>element.scrollLeft),0);
+     if(width===390){
+      const providerBar=depot.getByRole('slider',{name:'Rolagem horizontal · Prestadores de Sumaré',exact:true});
+      await providerBar.waitFor();
+      const outerBar=await providerBar.boundingBox();
+      assert.ok(innerBar.y+innerBar.height<=outerBar.y+1,'as duas barras podem ser usadas sem sobreposição');
+     }
      await depot.evaluate(node=>node.scrollIntoView({block:'start'}));await page.evaluate(()=>document.fonts.ready);await page.screenshot({path:evidenceDir+'/'+(width===1440?'desktop':'mobile')+'-expanded.png'});
      await depotToggle.click();assert.equal(await detail.isVisible(),false);
      const headerBounds=await depotToggle.boundingBox();assert.ok(headerBounds.height>=44);assert.ok(await depotToggle.evaluate(node=>node.scrollWidth<=node.clientWidth+1));

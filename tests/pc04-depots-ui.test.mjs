@@ -24,7 +24,11 @@ test('Contratações: seleção múltipla, paginação, exportação e todos em 
  const picker=page.locator('.pc04-depot-picker');await picker.locator('summary').waitFor();
  for(const width of [1440,390]){
   await page.setViewportSize({width,height:900});await picker.locator('summary').click();
-  await picker.getByRole('checkbox',{name:'Depósito 1',exact:true}).check();await picker.getByRole('checkbox',{name:'Depósito 2',exact:true}).check();
+  const depotName=picker.getByRole('group',{name:'Depósitos'}).getByText('Depósito 1',{exact:true}),depotCheckbox=picker.getByRole('checkbox',{name:'Depósito 1',exact:true});
+  await depotName.click();assert.equal(await depotCheckbox.isChecked(),true);
+  await depotName.click();assert.equal(await depotCheckbox.isChecked(),false);
+  assert.equal(await picker.evaluate(element=>element.open),true);
+  await depotName.click();await picker.getByRole('checkbox',{name:'Depósito 2',exact:true}).check();
   await picker.getByRole('button',{name:'Aplicar depósitos',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('.pc04-depot-picker summary')?.textContent==='2 depósitos selecionados');
   await page.getByRole('region',{name:'Lista de contratações'}).getByText('Pessoa 3',{exact:true}).waitFor({state:'hidden'});

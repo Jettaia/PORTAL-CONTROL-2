@@ -117,12 +117,11 @@
   selectTab(activeTab);dialogMessage();
  }
  const tableSizeObserver=new ResizeObserver(entries=>{
-  for(const {target:t} of entries){
-   const rows=t.tBodies[0]?.rows;if(!rows?.length||!t.getBoundingClientRect().height)continue;
-   if(rows.length<=15){t.parentElement.style.maxHeight='';continue;}
-   const last=rows[Math.min(15,rows.length)-1];
-   const wrap=t.parentElement,chrome=wrap.offsetHeight-wrap.clientHeight;
-   wrap.style.maxHeight=Math.floor(last.getBoundingClientRect().bottom-t.getBoundingClientRect().top)+chrome+'px';
+  for(const {target:table} of entries){
+   const wrap=table.parentElement, row=table.tBodies[0].rows[14];
+   if(!wrap.clientWidth||!row||table.tBodies[0].rows.length<=15)continue;
+   const height=row.getBoundingClientRect().bottom-table.getBoundingClientRect().top;
+   wrap.style.maxHeight=Math.floor(height)+wrap.offsetHeight-wrap.clientHeight+'px';
   }
  });
  const errors={FILTRO_INVALIDO:'Confira os filtros informados.',DATA_INVALIDA:'Informe uma data válida para o filtro.',VALOR_INVALIDO:'Informe um valor com até duas casas decimais.',IDENTIFICADOR_INVALIDO:'Informe um número de contratação válido.',CAMPOS_INVALIDOS:'Confira os filtros informados.',GESTOR_RESPONSAVEL_FIXO:'Para o perfil Gestor, o responsável deve ser o próprio usuário conectado.',GESTOR_RESPONSAVEL_INDISPONIVEL:'Selecione um gestor ativo autorizado para o depósito.',GESTOR_NAO_AUTORIZADO:'Selecione um gestor ativo autorizado para o depósito.',REGISTRO_ALTERADO_ATUALIZE:'Outra pessoa alterou a contratação. Atualize a consulta antes de editar.',VERSAO_DESATUALIZADA:'Outra pessoa alterou a contratação. Atualize a consulta antes de editar.',CONTRATACAO_DUPLICADA:'Já existe contratação deste prestador para a data.',PRESTADOR_DATA_DUPLICADA:'Já existe contratação deste prestador para a data.',PERMISSAO_NEGADA:'Seu acesso não permite esta operação.',MFA_RECENTE_OBRIGATORIO:'Valide o MFA para continuar.',HORARIOS_REAIS_OBRIGATORIOS:'Registre a entrada e a saída reais antes de conferir.',PRESTADOR_JA_CONTRATADO_NA_DATA:'Já existe contratação deste prestador para a data.',DEPOSITO_NAO_AUTORIZADA:'Depósito inativo ou fora do seu acesso.',PRESTADOR_SEM_VINCULO_ATIVO:'Prestador inativo ou sem vínculo atual com o depósito.',TIPO_INATIVO:'Tipo de atividade inativo ou indisponível.',PERIODO_INVALIDO:'Confira a data e os horários previstos.',HORARIO_INVALIDO:'Confira os horários reais do serviço.',MOTIVO_OBRIGATORIO:'Informe o motivo da alteração.',HORARIOS_OBRIGATORIOS:'Registre a entrada e a saída reais antes de conferir.',CONTRATACAO_PAGA:'A contratação já foi paga. Esta alteração não está disponível.',CONTRATACOES_INDISPONIVEIS:'Não foi possível consultar ou salvar. Atualize a consulta antes de repetir.'};
@@ -295,9 +294,17 @@
  function approvalDetails(data,blocked){for(const r of data.solicitacoesHorarios||[]){const section=make('section');section.className='pc04-card pc04-approval-item';section.append(make('h3','Solicitação de horários #'+r.SolicitacaoId),make('p','Situação: '+r.Status),make('p','Solicitante: '+(r.Solicitante||'—')),make('p','Entrada solicitada: '+displayTime(r.EntradaReal)),make('p','Saída solicitada: '+displayTime(r.SaidaReal)),make('h4','Justificativa'),make('p',r.Motivo));if(r.Status==='PENDENTE'){section.classList.add('pc04-approval-pending');section.append(make('p','Aguardando aprovação da supervisão. Os horários válidos só mudam após a aprovação.'));if(data.podeAprovarHorarios===true&&!blocked){const actions=make('div');actions.className='pc04-approval-actions';for(const [approve,label,text]of [[true,'Aprovar horários','Horários aprovados.'],[false,'Negar horários','Horários negados. Os horários válidos foram preservados.']]){const b=button(label,()=>write('/api/pc04/contratacoes/'+encodeURIComponent(record.ContratacaoId)+'/horarios/'+encodeURIComponent(r.SolicitacaoId)+'/decidir',{versao:Number(record.Versao),aprovar:approve},text));if(!approve)b.className='pc04-danger';actions.append(b);}section.append(actions);}}detail.append(section);}}
  function mount(){panel.replaceChildren();panel.append(message,content,dialog,exclusionDialog,releaseDialog,commentDialog);}
  function createDialog(){if(busy||!catalog?.podeOperar)return;clearTimeout(filterTimer);record=null;activeTab='resumo';const create=creation();create.querySelector('h3')?.remove();detail.replaceChildren(create);message.textContent='';openDialog('Nova contratação','','create');dialogTabs.hidden=true;}
+ function keepCheckboxPickerFocus(choices){
+  choices.addEventListener('mousedown',event=>{
+   // Mantém o foco no seletor até o clique do rótulo alcançar o checkbox.
+   const checkbox=event.target.closest('label')?.control;
+   if(checkbox?.type==='checkbox'&&event.target!==checkbox)event.preventDefault();
+  });
+ }
  function depotPicker(){
   const picker=make('details');picker.className='pc04-depot-picker';const summary=make('summary');summary.setAttribute('aria-label','Filtrar por depósitos');
   const options=make('div');options.className='pc04-depot-options';const choices=make('div');choices.className='pc04-depot-choices';choices.setAttribute('role','group');choices.setAttribute('aria-label','Depósitos');
+  keepCheckboxPickerFocus(choices);
   const depots=catalog.depositosFiltro||catalog.depositos||[],selected=new Set((filterDraft.depositoIds||filterDraft.depositoId||'').split(',').filter(Boolean));
   const update=()=>{const ids=depots.map(d=>String(d.DepositoId)).filter(id=>selected.has(id));delete filterDraft.depositoId;filterDraft.depositoIds=ids.join(',');summary.textContent=ids.length===0?'Todos os depósitos':ids.length===1?depots.find(d=>String(d.DepositoId)===ids[0]).Nome:ids.length+' depósitos selecionados';summary.title=depots.filter(d=>selected.has(String(d.DepositoId))).map(d=>d.Nome).join(', ');};
   for(const d of depots){const label=make('label'),input=make('input');input.type='checkbox';input.value=String(d.DepositoId);input.checked=selected.has(input.value);input.addEventListener('change',()=>{if(input.checked)selected.add(input.value);else selected.delete(input.value);update();});label.append(input,make('span',d.Nome));choices.append(label);}
@@ -398,6 +405,7 @@
    summary.textContent=count?`${count} ${count===1?'cliente selecionado':'clientes selecionados'}`:'Selecione pelo menos um cliente';
   };
   options.addEventListener('change',refreshSummary);
+  keepCheckboxPickerFocus(options);
   form.addEventListener('pointerdown',event=>{if(!fieldset.contains(event.target))picker.open=false;});
   picker.addEventListener('focusout',event=>{if(event.relatedTarget&&!picker.contains(event.relatedTarget))picker.open=false;});
   picker.addEventListener('keydown',event=>{
@@ -533,6 +541,7 @@
   const eligible=releaseEligible(row,catalog);
   const id=String(row.ContratacaoId);
   input.type='checkbox';
+  input.id='pc04ReleaseContract'+id;
   input.dataset.pc04ReleaseSelect=id;
   input.dataset.unavailable=String(!eligible);
   input.disabled=busy||!eligible;
@@ -711,9 +720,13 @@
    if(key==='total-prestador')th.title='Histórico em depósitos autorizados, por data do serviço. Contratações canceladas ficam fora do total.';
   }
   const body=t.createTBody();for(const r of rows){const tr=body.insertRow();tr.dataset.contract=r.ContratacaoId;
-   if(canRelease){const selection=tr.insertCell();selection.className='pc04-release-select';selection.append(releaseCheckbox(r));}
+   const checkbox=canRelease?releaseCheckbox(r):null;
+   if(checkbox){const selection=tr.insertCell();selection.className='pc04-release-select';selection.append(checkbox);}
    const cell=(key,...children)=>{const td=tr.insertCell();td.dataset.column=key;td.append(...children);return td;};
-   const name=button(r.Prestador||'—',()=>open(r.ContratacaoId));name.className='pc04-person';
+   const selectable=checkbox?.dataset.unavailable==='false';
+   const name=selectable?make('label',r.Prestador||'—'):button(r.Prestador||'—',()=>open(r.ContratacaoId));
+   if(selectable)name.htmlFor=checkbox.id;
+   name.className='pc04-person';
    const flag=providerCommentFlag(r),identity=make('div');identity.className='pc04-provider-name';identity.append(name);if(flag)identity.append(flag);
    cell('prestador',identity,make('small','#'+r.Numero+(r.Tipo?' · '+r.Tipo:'')));
    cell('total-prestador',String(r.TotalContratacoesPrestador??'—'));
