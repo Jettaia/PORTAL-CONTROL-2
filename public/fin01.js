@@ -1,7 +1,9 @@
 (()=>{
  const root=document.getElementById('fin01Page');if(!root)return;root.classList.add('fin01-model-a');
  const batchErrors={PREVIA_ALTERADA:'Dados alterados; confira uma nova prévia.',PREVIA_EXPIRADA:'A prévia expirou. Gere uma nova prévia do período.',PREVIA_INVALIDA:'A prévia está indisponível. Gere uma nova prévia do período.',PREVIA_DE_OUTRO_USUARIO:'Gere uma nova prévia com o usuário conectado.',PERIODO_MUITO_EXTENSO:'O período é muito extenso. Divida em períodos menores.',RECIBO_INDISPONIVEL:'Não foi possível emitir este recibo. Tente novamente.',PERMISSAO_NEGADA:'Seu perfil não permite esta operação.',MFA_RECENTE_OBRIGATORIO:'Valide a autenticação para continuar.',DATA_INVALIDA:'Informe as datas de início e fim válidas.',PERIODO_INVALIDO:'O fim do período deve ser igual ou posterior ao início.'};
- const labels={AGUARDANDO_PAGAMENTO:'Aguardando pagamento',RECIBO_GERADO:'Recibo gerado',PAGO:'Pago'};
+ const labels={PRE_LIBERADO:'Pré-liberado',AGUARDANDO_PAGAMENTO:'Aguardando pagamento',RECIBO_GERADO:'Recibo gerado',PAGO:'Pago'};
+ const isEstimated=row=>row.Situacao==='PRE_LIBERADO';
+ const displayAmount=row=>row.ValorExibido??row.ValorLiberado;
  let filterTimer=null,detailSource=root;
  const selected=new Set();
  let canOperate=false,catalogOperate=false;
@@ -9,14 +11,14 @@
  let exportBusy=false,exportVersion=0,listBusy=false,exportReady=false;
  let rows=[],next=null,applied='',generation=0,detailGeneration=0,controller=new AbortController();
  const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;};
- const statusBadge=state=>el('span',labels[state]||'Situação indisponível','fin01-badge fin01-badge--'+({AGUARDANDO_PAGAMENTO:'pendente',RECIBO_GERADO:'recibo',PAGO:'pago'}[state]||'neutra'));
+ const statusBadge=state=>el('span',labels[state]||'Situação indisponível','fin01-badge fin01-badge--'+({PRE_LIBERADO:'estimado',AGUARDANDO_PAGAMENTO:'pendente',RECIBO_GERADO:'recibo',PAGO:'pago'}[state]||'neutra'));
  const depotLabel=(name,costCenter)=>name+(costCenter?' · '+costCenter:'');
  root.innerHTML=`<form id="fin01Filters" class="fin01-grid">
  <label>Contratação<input name="numero" aria-label="Número da contratação" inputmode="numeric" pattern="[1-9][0-9]*" placeholder="Número exato"></label>
  <label>Prestador<select name="prestadorId" aria-label="Prestador"><option value="">Todos autorizados</option></select></label>
  <label>Depósito<select name="depositoId" aria-label="Depósito"><option value="">Todos autorizados</option></select></label>
  <label>Serviço desde<input name="inicio" type="date"></label><label>Serviço até<input name="fim" type="date"></label>
- <label>Situação<select name="situacao" aria-label="Situação"><option value="">Todas</option><option value="AGUARDANDO_PAGAMENTO" selected>Aguardando pagamento</option><option value="RECIBO_GERADO">Recibo gerado</option><option value="PAGO">Pago</option></select></label>
+ <label>Situação<select name="situacao" aria-label="Situação"><option value="">Todas</option><option value="PRE_LIBERADAS_E_AGUARDANDO_PAGAMENTO" selected>Pré-liberadas e a pagar</option><option value="PRE_LIBERADO">Pré-liberadas</option><option value="AGUARDANDO_PAGAMENTO">Aguardando pagamento</option><option value="RECIBO_GERADO">Recibo gerado</option><option value="PAGO">Pago</option></select></label>
  <div class="fin01-actions fin01-filter-actions"><button type="submit">Aplicar filtros</button><button type="button" id="fin01Clear" class="secondary">Limpar filtros</button></div></form>
  <p id="fin01Message" role="status" aria-live="polite"></p>
  <div class="fin01-toolbar"><div class="fin01-list-caption"><span id="fin01Count">Contratações</span><span class="fin01-order"> · Número da contratação crescente</span></div><div class="fin01-actions fin01-main-actions">
@@ -26,19 +28,20 @@
  <span class="fin01-toolbar-selected-total" data-fin01-selected-total hidden>Valor selecionado <b></b></span>
  </div><button type="button" id="fin02BatchStart" hidden>Gerar recibos do período</button></div></div>
  <section id="fin02Batch" aria-label="Lote de recibos" aria-live="polite"></section>
- <div class="fin01-scroll fin01-queue" role="region" aria-label="Contratações liberadas">
+ <div class="fin01-scroll fin01-queue" role="region" aria-label="Contratações no Financeiro">
  <table role="table"><thead role="rowgroup"><tr role="row">
  <th scope="col" role="columnheader" id="fin01SelectHeader" class="fin01-select-cell" hidden></th>
  <th scope="col" role="columnheader" class="fin01-number">Contratação</th><th scope="col" role="columnheader">Prestador / depósito</th>
  <th scope="col" role="columnheader" class="fin01-cost-center">Centro de custo</th><th scope="col" role="columnheader">Clientes</th>
  <th scope="col" role="columnheader">Serviço / atividade</th><th scope="col" role="columnheader" class="fin01-release">Liberação</th>
- <th scope="col" role="columnheader" class="fin01-money">Valor liberado</th><th scope="col" role="columnheader" class="fin01-status">Situação</th>
+ <th scope="col" role="columnheader" class="fin01-money">Valor</th><th scope="col" role="columnheader" class="fin01-status">Situação</th>
  <th scope="col" role="columnheader" class="fin01-receipt">Recibo</th><th scope="col" role="columnheader" class="fin01-detail-cell"><span class="fin01-sr">Detalhes</span></th>
  </tr></thead><tbody id="fin01Rows" role="rowgroup"></tbody></table></div>
  <footer class="fin01-totals" id="fin01Totals" aria-live="polite">
  <span>Valor exibido <b id="fin01ShownValue"></b></span>
  <span id="fin01SelectedTotal" data-fin01-selected-total aria-atomic="true" hidden>Valor selecionado <b id="fin01SelectedValue"></b></span>
- <span>Pendente exibido <b id="fin01PendingValue"></b></span>
+ <span>Pré-liberado <b id="fin01EstimatedValue"></b></span>
+ <span>Liberado em aberto <b id="fin01PendingValue"></b></span>
  </footer><button type="button" id="fin01More" hidden>Carregar mais</button>
  <dialog id="fin01DetailDialog" aria-label="Detalhe financeiro"><section id="fin01Detail" aria-label="Detalhe financeiro" aria-live="polite"></section></dialog>`;
  const $=id=>document.getElementById(id),form=$('fin01Filters'),message=text=>$('fin01Message').textContent=text;
@@ -77,16 +80,33 @@
  const timestamp=value=>value?new Date(value.slice(0,23)+'Z').toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'}):'—';
  const amount=value=>Number(value??0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
  const cents=value=>BigInt(String(value??'0.00').replace('.',''));
- function sumAmount(records){const sum=records.reduce((sum,r)=>sum+cents(r.ValorLiberado),0n);return amount(String(sum/100n)+'.'+String(sum%100n).padStart(2,'0'));}
+ function sumAmount(records){const sum=records.reduce((sum,r)=>sum+cents(displayAmount(r)),0n);return amount(String(sum/100n)+'.'+String(sum%100n).padStart(2,'0'));}
  async function api(path,method='GET',body={}){const response=await fetch('/api/financeiro'+path,{signal:controller.signal,credentials:'same-origin',cache:'no-store',method,...(method==='POST'?{headers:{'Content-Type':'application/json','x-jetta-request':'web'},body:JSON.stringify(body)}:{})});const data=await response.json();if(!response.ok){const error=Error(batchErrors[data.erro]||data.erro||'Não foi possível consultar o financeiro.');error.codigo=data.codigo||data.erro;throw error;}return data;}
  function render(){
   const header=$('fin01SelectHeader'),headings=header.parentElement.cells;
   header.hidden=!canOperate;header.replaceChildren();
-  if(canOperate){const checkbox=el('input');checkbox.type='checkbox';checkbox.id='fin01SelectAll';checkbox.setAttribute('aria-label','Selecionar todas as contratações carregadas');checkbox.addEventListener('change',()=>{for(const row of rows){if(checkbox.checked)selected.add(String(row.ContratacaoId));else selected.delete(String(row.ContratacaoId));}selectionControls();});header.append(checkbox);}
+  if(canOperate){
+   const checkbox=el('input');checkbox.type='checkbox';checkbox.id='fin01SelectAll';
+   checkbox.setAttribute('aria-label',rows.some(isEstimated)?'Selecionar todas as contratações liberadas carregadas':'Selecionar todas as contratações carregadas');
+   checkbox.addEventListener('change',()=>{
+    for(const row of rows){if(isEstimated(row))continue;if(checkbox.checked)selected.add(String(row.ContratacaoId));else selected.delete(String(row.ContratacaoId));}
+    selectionControls();
+   });
+   header.append(checkbox);
+  }
   const target=$('fin01Rows');target.replaceChildren();
   if(!rows.length){const tr=el('tr'),td=el('td','Nenhuma contratação encontrada para os filtros informados.');tr.setAttribute('role','row');td.setAttribute('role','cell');td.colSpan=headings.length-Number(header.hidden);tr.append(td);target.append(tr);}
   for(const row of rows){const tr=el('tr');tr.dataset.contract=row.ContratacaoId;tr.setAttribute('role','row');
-   if(canOperate){const td=el('td',undefined,'fin01-select-cell'),checkbox=el('input');checkbox.type='checkbox';checkbox.dataset.fin01Select=String(row.ContratacaoId);checkbox.setAttribute('aria-label','Selecionar contratação '+row.Numero);checkbox.addEventListener('change',()=>{if(checkbox.checked)selected.add(String(row.ContratacaoId));else selected.delete(String(row.ContratacaoId));selectionControls();});td.append(checkbox);tr.append(td);}
+   if(canOperate){
+    const td=el('td',undefined,'fin01-select-cell');
+    if(!isEstimated(row)){
+     const checkbox=el('input');checkbox.type='checkbox';checkbox.dataset.fin01Select=String(row.ContratacaoId);
+     checkbox.setAttribute('aria-label','Selecionar contratação '+row.Numero);
+     checkbox.addEventListener('change',()=>{if(checkbox.checked)selected.add(String(row.ContratacaoId));else selected.delete(String(row.ContratacaoId));selectionControls();});
+     td.append(checkbox);
+    }
+    tr.append(td);
+   }
    tr.append(el('td','#'+row.Numero,'fin01-number'));
    const provider=el('td',undefined,'fin01-provider');provider.append(el('strong',row.Prestador),el('small',row.Deposito));
    const clients=el('td',undefined,'fin01-clients');
@@ -94,11 +114,12 @@
    else clients.textContent='—';
    tr.append(provider,el('td',row.CentroCusto||'—','fin01-cost-center'),clients);
    const service=el('td');service.append(el('span',serviceDate(row.DataServico)),el('small',row.Tipo));tr.append(service);
-   const release=el('td',timestamp(row.LiberadoEmUtc),'fin01-release');tr.append(release,el('td',amount(row.ValorLiberado),'fin01-money'));
+   const release=el('td',timestamp(row.LiberadoEmUtc),'fin01-release');tr.append(release,el('td',amount(displayAmount(row)),'fin01-money'));
    const status=el('td'),badge=statusBadge(row.Situacao);status.append(badge);tr.append(status);
    const td=el('td',undefined,'fin01-detail-cell'),button=el('button',undefined,'fin01-detail-button');button.innerHTML='<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-5-5 5 5-5 5"/></svg>';button.type='button';button.setAttribute('aria-label','Detalhes da contratação '+row.Numero);button.addEventListener('click',()=>detail(row.ContratacaoId,root));td.append(button);
    const receiptCell=el('td');
-   if(row.Situacao==='PAGO'||row.ReciboId){
+   if(isEstimated(row))receiptCell.textContent='Aguarda liberação';
+   else if(row.Situacao==='PAGO'||row.ReciboId){
     const link=el('a','Abrir recibo','fin02-print');
     const receiptPath=row.Situacao==='PAGO'?'/pagamento/recibo':'/recibo/impressao';
     link.href='/api/financeiro/contratacoes/'+encodeURIComponent(row.ContratacaoId)+receiptPath;
@@ -116,15 +137,18 @@
   }$('fin01More').hidden=!next;$('fin01Count').textContent=rows.length+' contratações'+(next?' carregadas':'');
   selectionControls();
   $('fin01ShownValue').textContent=sumAmount(rows);
-  $('fin01PendingValue').textContent=sumAmount(rows.filter(r=>r.Situacao!=='PAGO'));
+  $('fin01EstimatedValue').textContent=sumAmount(rows.filter(isEstimated));
+  $('fin01PendingValue').textContent=sumAmount(rows.filter(r=>r.Situacao==='AGUARDANDO_PAGAMENTO'||r.Situacao==='RECIBO_GERADO'));
  }
  function clearSelection(){selected.clear();selectionControls();}
  function selectionControls(){
+  const selectable=rows.filter(row=>!isEstimated(row)),available=new Set(selectable.map(row=>String(row.ContratacaoId)));
+  for(const key of selected)if(!available.has(key))selected.delete(key);
   const ready=canOperate&&catalogOperate&&!batchBusy&&!listBusy&&exportReady&&currentFilters()===applied;
   $('fin01SelectionActions').hidden=!canOperate||!catalogOperate;
   const button=$('fin02SelectedStart');button.disabled=!ready||!selected.size;button.textContent='Gerar recibos selecionados ('+selected.size+')';
   const showSelectedTotal=canOperate&&catalogOperate&&selected.size>0;
-  const subtotal=showSelectedTotal?sumAmount(rows.filter(row=>selected.has(String(row.ContratacaoId)))):'';
+  const subtotal=showSelectedTotal?sumAmount(selectable.filter(row=>selected.has(String(row.ContratacaoId)))):'';
   for(const total of selectedTotals){
    const value=total.querySelector('b');
    if(value.textContent!==subtotal)value.textContent=subtotal;
@@ -132,11 +156,11 @@
   }
   root.querySelectorAll('[data-fin01-select]').forEach(box=>{box.checked=selected.has(box.dataset.fin01Select);box.disabled=!ready;box.closest('tr').classList.toggle('fin01-selected',box.checked);});
   root.querySelectorAll('.fin01-queue button[aria-label^="Gerar recibo"]').forEach(button=>button.disabled=batchBusy||listBusy);
-  const all=$('fin01SelectAll');if(all){all.checked=rows.length>0&&selected.size===rows.length;all.indeterminate=selected.size>0&&selected.size<rows.length;all.disabled=!ready||!rows.length;}
+  const all=$('fin01SelectAll');if(all){all.checked=selectable.length>0&&selected.size===selectable.length;all.indeterminate=selected.size>0&&selected.size<selectable.length;all.disabled=!ready||!selectable.length;}
  }
  async function generateSelected(){
   if($('fin02SelectedStart').disabled||batchBusy)return;
-  const chosen=rows.filter(row=>selected.has(String(row.ContratacaoId))),revision=generation,signal=controller.signal;
+  const chosen=rows.filter(row=>!isEstimated(row)&&selected.has(String(row.ContratacaoId))),revision=generation,signal=controller.signal;
   batchReset();const stamp=batchVersion;batchBusy=true;batchControls();
   const valid=()=>revision===generation&&stamp===batchVersion&&!signal.aborted&&!root.hidden;
   const results=[];
@@ -219,10 +243,12 @@
  async function detail(key,source=root){detailSource=source;const stamp=++detailGeneration;let target=detailContent(key,'Contratação',el('p','Consultando detalhes…'));if(!$('fin01DetailDialog').open)$('fin01DetailDialog').showModal();$('fin01DetailDialog').scrollTop=0;
   try{const {registro:r,podeOperar,podeEmitirRecibo}=await api('/contratacoes/'+encodeURIComponent(key));if(stamp!==detailGeneration)return;
    target=detailContent(key,'Contratação #'+r.Numero);
-   const dl=el('dl');
-   for(const [label,value] of [['Prestador',r.Prestador],['Depósito',r.Deposito],['Centro de custo',r.CentroCusto],['Cidade / UF',r.Cidade+' / '+r.Estado],['Atividade',r.Tipo],['Data do serviço',serviceDate(r.DataServico)],['Valor liberado',amount(r.ValorLiberado)],['Situação',labels[r.Situacao]],['Responsável pela liberação',r.LiberadoPor||'Não identificado'],['Liberado em (Brasília)',timestamp(r.LiberadoEmUtc)],['Gestor responsável',r.GestorResponsavel]]){const dd=el('dd');if(label==='Situação')dd.append(statusBadge(r.Situacao));else dd.textContent=value||'—';dl.append(el('dt',label),dd);}target.append(dl);
+   const dl=el('dl'),estimated=isEstimated(r);
+   const releaseFields=estimated?[]:[['Responsável pela liberação',r.LiberadoPor||'Não identificado'],['Liberado em (Brasília)',timestamp(r.LiberadoEmUtc)]];
+   for(const [label,value] of [['Prestador',r.Prestador],['Depósito',r.Deposito],['Centro de custo',r.CentroCusto],['Cidade / UF',r.Cidade+' / '+r.Estado],['Atividade',r.Tipo],['Data do serviço',serviceDate(r.DataServico)],[estimated?'Valor previsto':'Valor liberado',amount(displayAmount(r))],['Situação',labels[r.Situacao]],...releaseFields,['Gestor responsável',r.GestorResponsavel]]){const dd=el('dd');if(label==='Situação')dd.append(statusBadge(r.Situacao));else dd.textContent=value||'—';dl.append(el('dt',label),dd);}target.append(dl);
    const hours=el('details',undefined,'fin01-hours'),times=el('dl');hours.append(el('summary','Horários da contratação'));
    for(const [label,value]of [['Início previsto',r.InicioPrevisto],['Fim previsto',r.FimPrevisto],['Entrada real',r.EntradaReal],['Saída real',r.SaidaReal]])times.append(el('dt',label),el('dd',value?.replace('T',' ')||'—'));hours.append(times);target.append(hours);
+   if(estimated){target.append(el('p','Aguarda liberação para emitir recibo e registrar a baixa.'));return;}
    const receiptActions=el('div',undefined,'fin01-actions'),receiptMessage=el('p');receiptMessage.setAttribute('role','status');receiptMessage.setAttribute('aria-live','polite');
    if(r.ReciboId){
     target.append(el('p','Recibo emitido em '+serviceDate(r.DataEmissao)+'.'+(r.Situacao==='PAGO'?'':' O valor continua pendente até a confirmação do pagamento com recibo assinado.')));

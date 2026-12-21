@@ -21,7 +21,8 @@ test('FIN01 modelo A: filtros automáticos, toolbar real, recibo oficial, modal 
  if(u.pathname.endsWith('/pagamento'))return route.fulfill({json:{pagamento:null,anexos:[],historico:[],podeOperar:operator}});
  if(/\/contratacoes\/\d+$/.test(u.pathname))return route.fulfill(detailError?{status:503,json:{erro:'Consulta indisponível'}}:{json:{registro:{...records[1],Cidade:'Campinas',Estado:'SP',LiberadoPor:'Gestor responsável',DataEmissao:'2026-11-11'},podeOperar:operator}});
  requests.push(u);if(u.searchParams.get('numero')==='999'){held?.();await new Promise(r=>hold=r);}
- return route.fulfill({json:{registros:records.filter(r=>!u.searchParams.get('situacao')||r.Situacao===u.searchParams.get('situacao')),proximaPagina:null,podeOperar:operator}}).catch(()=>{});});
+ const status=u.searchParams.get('situacao'),allowed=status==='PRE_LIBERADAS_E_AGUARDANDO_PAGAMENTO'?['PRE_LIBERADO','AGUARDANDO_PAGAMENTO']:[status];
+ return route.fulfill({json:{registros:records.filter(r=>!status||allowed.includes(r.Situacao)),proximaPagina:null,podeOperar:operator}}).catch(()=>{});});
  await page.goto(`http://127.0.0.1:${server.address().port}/fixture`);await page.evaluate(()=>window.dispatchEvent(new Event('jetta:fin01')));await page.locator('#fin01Rows tr[data-contract]').waitFor();
  const status=page.locator('[name=situacao]');
  await status.selectOption('PAGO');

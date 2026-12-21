@@ -116,6 +116,7 @@
 #fin01DetailDialog .fin01-badge{display:inline-block;border:0;border-radius:5px;padding:5px 8px;font-size:11px;font-weight:600;background:#e7f0fa;color:#184b7e}
 #fin01DetailDialog .fin01-badge--pendente{background:#fff0df;color:#81420b}
 #fin01DetailDialog .fin01-badge--pago{background:#e5f3eb;color:#21613e}
+:is(#fin01Page.fin01-model-a,#fin01DetailDialog) .fin01-badge--estimado{background:#eee7f7;color:#563285}
 #fin01DetailDialog :is(input,button,a,summary):focus-visible{outline:3px solid #ed8b36;outline-offset:3px}
 
 /* Stable shared financial detail: the title/close remain outside the scroll region. */

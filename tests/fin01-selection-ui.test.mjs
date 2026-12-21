@@ -17,6 +17,7 @@ test('financeiro seleciona contratações, preserva paginação e emite somente 
   const id=index+1;
   return {ContratacaoId:id,Numero:id,Prestador:'Pessoa '+id,Deposito:'Depósito teste',Tipo:'Carga',ValorLiberado,Situacao:id===2?'RECIBO_GERADO':'AGUARDANDO_PAGAMENTO',ReciboId:id===2?22:null};
  });
+ rows.push({...rows[0],ContratacaoId:5,Numero:5,Prestador:'Pessoa prevista',ValorExibido:'75.10',ValorLiberado:null,Situacao:'PRE_LIBERADO'});
  await page.route('**/api/financeiro/**',async route=>{
   const req=route.request(),url=new URL(req.url());
   if(url.pathname.endsWith('/catalogo'))return route.fulfill({json:{depositos:[],prestadores:[],podeEmitirRecibo:allowed}});
@@ -48,7 +49,7 @@ test('financeiro seleciona contratações, preserva paginação e emite somente 
   assert.ok(subtotal.y<button.y+button.height&&button.y<subtotal.y+subtotal.height,'O subtotal fica na mesma linha do botão');
   assert.ok(await generate.evaluate(node=>node.scrollWidth<=node.clientWidth+1),'O rótulo do botão fica legível');
  };
- const selectAll=page.getByRole('checkbox',{name:'Selecionar todas as contratações carregadas',exact:true});
+ const selectAll=page.locator('#fin01SelectAll');
  await enter();assert.equal(await generate.isEnabled(),false);
  assert.equal(await selectedTotal.isVisible(),false);
  assert.equal(await toolbarTotal.isVisible(),false);
@@ -61,6 +62,8 @@ test('financeiro seleciona contratações, preserva paginação e emite somente 
  assert.equal(await page.getByRole('checkbox',{name:'Selecionar contratação 1',exact:true}).isChecked(),true);
  await assertTotals(/R\$\s+120,10$/);
  await selectAll.check();
+ assert.equal(await page.getByRole('checkbox',{name:'Selecionar contratação 5',exact:true}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'Gerar recibo da contratação 5',exact:true}).count(),0);
  await assertTotals(/R\$\s+620,35$/);
  await selectAll.uncheck();
  assert.equal(await selectedTotal.isVisible(),false);
@@ -68,8 +71,9 @@ test('financeiro seleciona contratações, preserva paginação e emite somente 
  await selectAll.check();
  await page.getByRole('checkbox',{name:'Selecionar contratação 4',exact:true}).uncheck();
  await assertTotals(/R\$\s+370,35$/);
- assert.match(await totals.getByText(/^Valor exibido/).innerText(),/R\$\s+620,35$/);
- assert.match(await totals.getByText(/^Pendente exibido/).innerText(),/R\$\s+620,35$/);
+ assert.match(await totals.getByText(/^Valor exibido/).innerText(),/R\$\s+695,45$/);
+ assert.match(await totals.getByText(/^Pré-liberado/).innerText(),/R\$\s+75,10$/);
+ assert.match(await totals.getByText(/^Liberado em aberto/).innerText(),/R\$\s+620,35$/);
  assert.equal(await selectAll.evaluate(e=>e.indeterminate),true);
  fs.mkdirSync('artifacts/fin01-selection',{recursive:true});
  await page.screenshot({path:'artifacts/fin01-selection/selected-desktop.png',fullPage:true});

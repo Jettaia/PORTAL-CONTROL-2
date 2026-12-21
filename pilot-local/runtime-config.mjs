@@ -63,6 +63,15 @@ export async function manualEntryOnlyReady(db){
 export async function assertManualEntryOnlyReady(cfg,db){
  if(cfg.pc04&&!await manualEntryOnlyReady(db))throw Error('Entrada manual sem saída pendente: aplique a migração 57 antes de iniciar o portal.');
 }
+export async function contractPreReleaseReady(db){
+ const [row]=await db.query(`SELECT 1 Pronto FROM sys.check_constraints
+  WHERE parent_object_id=OBJECT_ID(N'Operacao.Contratacao') AND name=N'CK_PC04_PreLiberada'
+  AND is_disabled=0 AND is_not_trusted=0`);
+ return Number(row?.Pronto)===1;
+}
+export async function assertContractPreReleaseReady(cfg,db){
+ if(cfg.pc04&&!await contractPreReleaseReady(db))throw Error('Pré-liberação pendente: aplique a migração 58 antes de iniciar o portal.');
+}
 export async function assertContractExclusionReady(cfg,db){
  if(!cfg.pc04)return;
  const row=(await db.query("SELECT CASE WHEN OBJECT_ID(N'Operacao.ContratacaoExclusaoSolicitacao',N'U') IS NOT NULL AND OBJECT_ID(N'Operacao.ContratacaoNumeroExcluido',N'U') IS NOT NULL THEN 1 ELSE 0 END Pronto"))[0];

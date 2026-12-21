@@ -3,7 +3,7 @@ import path from 'node:path';
 import {productionConfig} from './config.mjs';
 import {createProductionApp} from './app.mjs';
 import {withDb} from '../src/auth-db.js';
-import {assertFinanceReady,assertContractExclusionReady,assertContractDepotChangeReady,assertDirectorReleaseReady,assertOvernightEntryReady,assertPointJustificationReady,assertManualEntryOnlyReady,clientesReady,contractContextReady,contractCustomersReady,providerCommentsReady} from '../pilot-local/runtime-config.mjs';
+import {assertFinanceReady,assertContractExclusionReady,assertContractDepotChangeReady,assertDirectorReleaseReady,assertOvernightEntryReady,assertPointJustificationReady,assertManualEntryOnlyReady,assertContractPreReleaseReady,clientesReady,contractContextReady,contractCustomersReady,providerCommentsReady} from '../pilot-local/runtime-config.mjs';
 
 const privateConfig=JSON.parse(fs.readFileSync(process.env.CHAPA_CONFIG||'/run/secrets/chapa-runtime.json','utf8'));
 const cfg=productionConfig(privateConfig);
@@ -17,6 +17,7 @@ await withDb(cfg,async db=>{
  await assertOvernightEntryReady(cfg,db);
  await assertPointJustificationReady(cfg,db);
  await assertManualEntryOnlyReady(cfg,db);
+ await assertContractPreReleaseReady(cfg,db);
  cfg.prestadorComentarios=await providerCommentsReady(cfg,db);
  if(!cfg.prestadorComentarios)throw Error('Comentários de prestador pendentes: aplique a migração 56 antes de iniciar o portal.');
  if(!await clientesReady(cfg,db)||!await contractContextReady(cfg,db)||!await contractCustomersReady(db))throw Error('Cadastro de clientes pendente: aplique as migrações 49 a 51 antes de iniciar o portal.');

@@ -70,6 +70,9 @@ export function buildSchema(){
  const manualEntryOnlyFile='57-manual-entry-only.sql';
  const manualEntryOnly=fs.readFileSync(path.join(here,'manual-entry-only.sql'),'utf8').replace('/*PILOT_GUARD*/',`IF NOT (${targetGuard}) THROW 55900,N'Destino do piloto recusado',1;`);
  fs.writeFileSync(path.join(output,manualEntryOnlyFile),manualEntryOnly);files.push({file:manualEntryOnlyFile,source:'pilot-local/manual-entry-only.sql',sha256:crypto.createHash('sha256').update(manualEntryOnly).digest('hex')});
- const metadata={version:'1.36.0-manual-entry-only',purpose:'PILOTO_LOCAL_FINANCEIRO_CONTRATACOES',files};fs.writeFileSync(path.join(output,'manifest.json'),JSON.stringify(metadata,null,2)+'\n');return metadata;
+ const preReleaseFile='58-contract-pre-release.sql';
+ const preRelease=fs.readFileSync(path.join(here,'contract-pre-release.sql'),'utf8').replace('/*PILOT_GUARD*/',`IF NOT (${targetGuard}) THROW 55900,N'Destino do piloto recusado',1;`);
+ fs.writeFileSync(path.join(output,preReleaseFile),preRelease);files.push({file:preReleaseFile,source:'pilot-local/contract-pre-release.sql',sha256:crypto.createHash('sha256').update(preRelease).digest('hex')});
+ const metadata={version:'1.37.0-contract-pre-release',purpose:'PILOTO_LOCAL_FINANCEIRO_CONTRATACOES',files};fs.writeFileSync(path.join(output,'manifest.json'),JSON.stringify(metadata,null,2)+'\n');return metadata;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))console.log(JSON.stringify({files:buildSchema().files.length}));

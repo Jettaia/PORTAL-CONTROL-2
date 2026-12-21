@@ -1,5 +1,5 @@
 {
-  "version": "1.36.0-manual-entry-only",
+  "version": "1.37.0-contract-pre-release",
   "purpose": "PILOTO_LOCAL_FINANCEIRO_CONTRATACOES",
   "files": [
     {
@@ -306,6 +306,11 @@
       "file": "57-manual-entry-only.sql",
       "source": "pilot-local/manual-entry-only.sql",
       "sha256": "218c7db1baac5a5c411fbb67cb28dccf62124e1f2ec82bd97708dadc25b95c6f"
+    },
+    {
+      "file": "58-contract-pre-release.sql",
+      "source": "pilot-local/contract-pre-release.sql",
+      "sha256": "aa576643599f9184537aec871e45cbd4c9102383d3ddde1be64f63236b5d6a5a"
     }
   ]
 }

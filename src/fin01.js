@@ -9,19 +9,26 @@ function day(value){
  const d=new Date(value+'T00:00:00Z');if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==value)fail('DATA_INVALIDA');return value;
 }
 const scope=receiptScope;
+const estimate="c.Status='ABERTA' AND c.PreLiberada=1";
+const planned='PRE_LIBERADAS_E_AGUARDANDO_PAGAMENTO';
+const states={
+ PRE_LIBERADO:'Pré-liberado',AGUARDANDO_PAGAMENTO:'Aguardando pagamento',RECIBO_GERADO:'Recibo gerado',PAGO:'Pago',
+ [planned]:'Pré-liberadas e aguardando pagamento'
+};
 // Legacy PagoEmUtc alone never establishes settlement in the rebuilt flow.
-const state="CAST(CASE WHEN b.BaixaId IS NOT NULL THEN 'PAGO' WHEN r.ReciboId IS NULL THEN 'AGUARDANDO_PAGAMENTO' ELSE 'RECIBO_GERADO' END AS varchar(30))";
-const eligible=receiptEligible;
+const state=`CAST(CASE WHEN ${estimate} THEN 'PRE_LIBERADO' WHEN b.BaixaId IS NOT NULL THEN 'PAGO' WHEN r.ReciboId IS NULL THEN 'AGUARDANDO_PAGAMENTO' ELSE 'RECIBO_GERADO' END AS varchar(30))`;
+const eligible=`((${estimate}) OR (${receiptEligible}))`;
 const joins=` JOIN Cadastro.Deposito d ON d.DepositoId=c.DepositoId
  JOIN Cadastro.Prestador p ON p.PrestadorId=c.PrestadorId
  JOIN Cadastro.TipoServico t ON t.TipoServicoId=c.TipoServicoId
  JOIN Seguranca.Usuario g ON g.UsuarioId=c.GestorResponsavelId
  LEFT JOIN Seguranca.Usuario l ON l.UsuarioId=c.ConferidoPor
- LEFT JOIN Financeiro.ContratacaoRecibo r ON r.ContratacaoId=c.ContratacaoId
- LEFT JOIN Financeiro.ContratacaoBaixa b ON b.ContratacaoId=c.ContratacaoId AND b.DesfeitoEmUtc IS NULL`;
+ LEFT JOIN Financeiro.ContratacaoRecibo r ON r.ContratacaoId=c.ContratacaoId AND c.Status='LIBERADA'
+ LEFT JOIN Financeiro.ContratacaoBaixa b ON b.ContratacaoId=c.ContratacaoId AND c.Status='LIBERADA' AND b.DesfeitoEmUtc IS NULL`;
 const columns=`c.ContratacaoId,c.Numero,c.DepositoId,c.PrestadorId,c.TipoServicoId,c.Versao,
  d.Nome Deposito,d.CentroCusto,d.Cidade,d.Estado,p.Nome Prestador,t.Nome Tipo,g.Nome GestorResponsavel,c.ConferidoPor,l.Nome LiberadoPor,
  CONVERT(varchar(10),c.DataServico,23) DataServico,CONVERT(varchar(40),c.ValorLiberado) ValorLiberado,
+ CONVERT(varchar(40),CASE WHEN ${estimate} THEN c.Valor ELSE c.ValorLiberado END) ValorExibido,
  CONVERT(varchar(27),c.LiberadoEmUtc,126) LiberadoEmUtc,${state} Situacao,r.ReciboId,CONVERT(varchar(10),r.DataEmissao,23) DataEmissao,CAST(CASE WHEN ${receiptCompatible} THEN 1 ELSE 0 END AS bit) ReciboCompativel`;
 function selectedCustomers(cfg){
  if(!cfg.contratacaoContexto)return "N'[]'";
@@ -44,7 +51,10 @@ function filters(q){
  if(!q||Object.keys(q).some(k=>!allowed.includes(k)||typeof q[k]!=='string'))fail('FILTRO_INVALIDO');
  const where=[];
  for(const [key,column] of [['depositoId','DepositoId'],['prestadorId','PrestadorId'],['numero','Numero']])if(q[key])where.push(`c.${column}=${id(q[key])}`);
- if(q.situacao){if(!['AGUARDANDO_PAGAMENTO','RECIBO_GERADO','PAGO'].includes(q.situacao))fail('SITUACAO_INVALIDA');where.push(`${state}='${q.situacao}'`);}
+ if(q.situacao){
+  if(!Object.hasOwn(states,q.situacao))fail('SITUACAO_INVALIDA');
+  where.push(q.situacao===planned?`${state} IN('PRE_LIBERADO','AGUARDANDO_PAGAMENTO')`:`${state}='${q.situacao}'`);
+ }
  if(q.inicio)where.push(`c.DataServico>='${day(q.inicio)}'`);if(q.fim)where.push(`c.DataServico<='${day(q.fim)}'`);
  if(q.inicio&&q.fim&&q.inicio>q.fim)fail('PERIODO_INVALIDO');
  if(q.cursor){const [numero,key]=cursor(q.cursor);where.push(`(c.Numero>${numero} OR (c.Numero=${numero} AND c.ContratacaoId>${key}))`);}
@@ -74,9 +84,9 @@ export async function exportData(cfg,actor,q={},maxRows=100000){
   let depotName,providerName;
   if(q.depositoId)depotName=(await db.query(`SELECT TOP(1) d.Nome FROM Operacao.Contratacao c${joins} WHERE ${where}`))[0]?.Nome;
   if(q.prestadorId)providerName=(await db.query(`SELECT TOP(1) p.Nome FROM Operacao.Contratacao c${joins} WHERE ${where}`))[0]?.Nome;
-  const names={numero:'Número',depositoId:'Depósito',prestadorId:'Prestador',inicio:'Serviço desde',fim:'Serviço até',situacao:'Situação'},states={AGUARDANDO_PAGAMENTO:'Aguardando pagamento',RECIBO_GERADO:'Recibo gerado',PAGO:'Pago'};
+  const names={numero:'Número',depositoId:'Depósito',prestadorId:'Prestador',inicio:'Serviço desde',fim:'Serviço até',situacao:'Situação'};
   const filtrosTexto=Object.entries(used).map(([key,value])=>names[key]+': '+(key==='depositoId'?(depotName||'ID '+value):key==='prestadorId'?(providerName||'ID '+value):key==='situacao'?states[value]:['inicio','fim'].includes(key)?value.split('-').reverse().join('/'):value)).join('; ')||'Todos os registros autorizados, sem filtros adicionais';
-  const cents=registros.reduce((sum,row)=>sum+BigInt(String(row.ValorLiberado).replace('.','')),0n),total=String(cents/100n)+'.'+String(cents%100n).padStart(2,'0');
+  const cents=registros.reduce((sum,row)=>sum+BigInt(String(row.ValorExibido??row.ValorLiberado).replace('.','')),0n),total=String(cents/100n)+'.'+String(cents%100n).padStart(2,'0');
   const instant=cfg.exportNow?cfg.exportNow():new Date(),geradoEmUtc=instant.toISOString(),geradoEm=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(instant)+' (Brasília)';
   return {registros,filtros:used,filtrosTexto,geradoEmUtc,geradoEm,quantidade:registros.length,total};
  });
@@ -88,7 +98,9 @@ export async function detail(cfg,actor,key){id(key);return financeTransaction(cf
  CONVERT(varchar(16),c.EntradaReal,126) EntradaReal,CONVERT(varchar(16),c.SaidaReal,126) SaidaReal,
  c.EntradaOrigem,c.SaidaOrigem,c.CriadoPor,CONVERT(varchar(27),c.CriadoEmUtc,126) CriadoEmUtc
  FROM Operacao.Contratacao c${joins} WHERE c.ContratacaoId=${id(key)} AND ${eligible} AND ${scope(actor,user)}`))[0];
- if(!registro)fail('CONTRATACAO_INDISPONIVEL',404);return {registro,podeOperar:canIssueReceipt(user),podeEmitirRecibo:canIssueReceipt(user)};
+ if(!registro)fail('CONTRATACAO_INDISPONIVEL',404);
+ const podeOperar=registro.Situacao!=='PRE_LIBERADO'&&canIssueReceipt(user);
+ return {registro,podeOperar,podeEmitirRecibo:podeOperar};
 });}
 export async function catalog(cfg,actor){return financeTransaction(cfg,actor,async(db,user)=>{
  const where=`${eligible} AND ${scope(actor,user)}`;
