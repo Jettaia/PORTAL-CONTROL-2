@@ -75,34 +75,32 @@
 #pc04Page #pc04Panel .pc04-provider-comment{width:min(480px,calc(100vw - 32px))}
 #pc04Page #pc04Panel .pc04-comment-type{display:inline-block;padding:4px 9px;border-radius:5px;background:var(--pc04-comment-chip);color:var(--pc04-comment-ink)}
 #pc04Page #pc04Panel .pc04-comment-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
-#pc04Page #pc04Panel .pc04-contracts-table [data-column=motivo]{width:17%;min-width:142px}
-#pc04Page #pc04Panel .pc04-contracts-table :is([data-column=servico],[data-column=horario]){min-width:116px}
-#pc04Page #pc04Panel .pc04-contracts-table td:is([data-column=servico],[data-column=horario])>small{font-size:inherit}
+#pc04Page #pc04Panel .pc04-contracts-table :is([data-column=servico],[data-column=horario],[data-column=horario-manual]){min-width:116px}
+#pc04Page #pc04Panel .pc04-contracts-table td:is([data-column=servico],[data-column=horario],[data-column=horario-manual])>small{font-size:inherit}
 #pc04Page #pc04Panel .pc04-contracts-table [data-column=valor]{text-align:right;white-space:nowrap;font-weight:600}
 #pc04Page #pc04Panel .pc04-contracts-table [data-column=observacoes]{width:21%;min-width:178px}
 #pc04Page #pc04Panel .pc04-contracts-table [data-column=situacao]{min-width:92px}
-#pc04Page #pc04Panel .pc04-contracts-table tr:has(.pc04-list-disclosure[open]) td{vertical-align:top}
+#pc04Page #pc04Panel .pc04-contracts-table tr:has(.pc04-observation-form:not([hidden])) td{vertical-align:top}
 #pc04Page #pc04Panel .pc04-row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
-#pc04Page #pc04Panel .pc04-list-disclosure>summary{color:#113d68;cursor:pointer;overflow-wrap:anywhere}
-#pc04Page #pc04Panel .pc04-list-disclosure>summary:hover{text-decoration:underline;text-underline-offset:2px}
-#pc04Page #pc04Panel .pc04-list-disclosure>p{margin:6px 0 0;white-space:pre-wrap}
-#pc04Page #pc04Panel .pc04-list-disclosure :is(p,.pc04-list-notes)[tabindex]{max-height:12rem;overflow:auto;overscroll-behavior:contain}
-#pc04Page #pc04Panel .pc04-list-disclosure .pc04-list-recolher,#pc04Page #pc04Panel .pc04-list-disclosure[open] .pc04-list-preview{display:none}
-#pc04Page #pc04Panel .pc04-list-disclosure[open] .pc04-list-recolher{display:inline}
-#pc04Page #pc04Panel .pc04-list-note,#pc04Page #pc04Panel .pc04-list-notes{display:grid;gap:3px}
-#pc04Page #pc04Panel .pc04-list-notes{gap:8px;margin-top:8px}
-#pc04Page #pc04Panel .pc04-list-notes .pc04-list-note>span{white-space:pre-wrap}
-#pc04Page #pc04Panel .pc04-list-note>span{color:#506780}
-#pc04Page #pc04Panel .pc04-list-note small{margin-top:0}
-#pc04Page #pc04Panel .pc04-list-note .pc04-list-pending{color:#804310}
+#pc04Page #pc04Panel .pc04-point-alert{display:inline-flex;color:#b42318;vertical-align:middle;margin-inline-start:3px}
+#pc04Page #pc04Panel .pc04-point-alert svg{width:15px;height:15px}
+#pc04Page #pc04Panel button.pc04-observation-edit{display:block;width:100%;min-height:36px;padding:6px 4px;background:transparent;text-align:left;font-size:12px;font-weight:400;white-space:pre-wrap;overflow-wrap:anywhere}
+#pc04Page #pc04Panel button.pc04-observation-edit[data-empty=true]{color:#506780}
+#pc04Page #pc04Panel button.pc04-observation-edit:hover{background:#e7edf4}
+#pc04Page #pc04Panel td:has(.pc04-observation-edit:not([hidden]):not(:disabled)){cursor:pointer}
+#pc04Page #pc04Panel .pc04-observation-form{display:grid;gap:6px}
+#pc04Page #pc04Panel .pc04-observation-form textarea{min-height:70px}
+#pc04Page #pc04Panel .pc04-observation-actions{display:flex;flex-wrap:wrap;gap:4px}
+#pc04Page #pc04Panel .pc04-observation-actions button{padding:6px 9px;min-height:36px;font-size:12px}
 #pc04Page #pc04Panel .pc04-status{font-size:11px;font-weight:500;padding:5px 8px;border-radius:5px}
 #pc04Page #pc04Panel .pc04-status--prontas_para_liberar{background:#dbeafe;color:#1e40af}
 #pc04Page #pc04Panel .pc04-status--pre_liberada{background:#eee7f7;color:#563285}
 #pc04Page #pc04Panel .pc04-status--pago{background:#dcfce7;color:#166534}
+#pc04Page #pc04Panel .pc04-status-stack{display:inline-flex;flex-direction:column;align-items:flex-start;gap:4px;vertical-align:middle}
 #pc04Page #pc04Panel .pc04-dialog-header>div{flex:1;min-width:0}
 #pc04Page #pc04Panel .pc04-dialog-header p{color:#fff;font-size:15px;font-weight:600;margin:0 0 8px}
 #pc04Page #pc04Panel .pc04-dialog-header small{font-size:12px;color:#d4e3f1;line-height:1.5}
-#pc04Page #pc04Panel .pc04-dialog-header>.pc04-status{margin-top:4px;flex:none}
+#pc04Page #pc04Panel .pc04-dialog-header>:is(.pc04-status,.pc04-status-stack){margin-top:4px;flex:none}
 #pc04Page #pc04Panel .pc04-summary-primary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin:0 0 32px}
 #pc04Page #pc04Panel .pc04-summary-primary>div{min-width:0}
 #pc04Page #pc04Panel .pc04-summary-primary dt{font-size:11px;color:#506780;margin-bottom:8px}
@@ -136,7 +134,7 @@
  #pc04Page #pc04Panel .pc04-token-rows>div{align-items:flex-start;flex-direction:column;gap:14px}
  #pc04Page #pc04Panel .pc04-dialog-header{gap:12px;flex-wrap:wrap}
  #pc04Page #pc04Panel .pc04-dialog-header>div{flex-basis:calc(100% - 64px)}
- #pc04Page #pc04Panel .pc04-dialog-header>.pc04-status{order:3;margin-top:0}
+ #pc04Page #pc04Panel .pc04-dialog-header>:is(.pc04-status,.pc04-status-stack){order:3;margin-top:0}
  #pc04Page #pc04Panel .pc04-page-counts{gap:16px}
 }
 

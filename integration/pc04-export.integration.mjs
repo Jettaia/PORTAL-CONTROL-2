@@ -7,7 +7,6 @@ import {completeSetup} from '../pilot-local/app.mjs';
 import {createApp} from '../src/server.js';
 import {hashToken} from '../src/security.js';
 import fs from 'node:fs';
-import {chromium} from 'playwright';
 
 test('PC04 export: Excel/PDF completos, filtros e escopos HTTP/SQL',{skip:process.env.PC04_EXPORT_SQL_TESTS!=='YES',timeout:300000},async()=>{
  const sqlServer='localhost\\SQLEXPRESS',database='JETTA_CONTROL_B3_TEST_'+crypto.randomBytes(6).toString('hex');
@@ -36,26 +35,52 @@ test('PC04 export: Excel/PDF completos, filtros e escopos HTTP/SQL',{skip:proces
   const before=await snapshot(),audits=Number((await db.query('SELECT COUNT(*) N FROM Seguranca.Auditoria'))[0].N);
   const get=async(format,cookie,query='',status=200)=>{const r=await fetch(origin+'/api/pc04/contratacoes/exportar.'+format+(query?'?'+query:''),{headers:cookie?{Cookie:cookie}:{}}),buffer=Buffer.from(await r.arrayBuffer());assert.equal(r.status,status,buffer.toString('utf8').slice(0,300));if(status===200){assert.equal(r.headers.get('cache-control'),'no-store');assert.match(r.headers.get('content-disposition'),/attachment/);}return {buffer,headers:r.headers};};
   const unzip=buffer=>{const result={};let i=0;while(i+30<buffer.length&&buffer.readUInt32LE(i)===0x04034b50){const size=buffer.readUInt32LE(i+18),nameLength=buffer.readUInt16LE(i+26),extra=buffer.readUInt16LE(i+28),start=i+30+nameLength+extra;result[buffer.subarray(i+30,i+30+nameLength).toString()]=buffer.subarray(start,start+size).toString();i=start+size;}return result;};
-  const sheet=buffer=>unzip(buffer)['xl/worksheets/sheet1.xml'],count=buffer=>(sheet(buffer).match(/<row /g)||[]).length-6;
+  const sheet=buffer=>unzip(buffer)['xl/worksheets/sheet1.xml'],count=buffer=>(sheet(buffer).match(/<c r="C\d+" s="3"><v>/g)||[]).length;
   for(const format of ['xlsx','pdf'])await get(format,null,'',401);
-  const adminFile=(await get('xlsx',admin,'depositoId=1')).buffer;assert.equal(count(adminFile),205);assert.match(sheet(adminFile),/<c r="C5"[^>]*>[\s\S]*?CPF\/CNPJ do prestador/);assert.match(sheet(adminFile),/<c r="C6"[^>]*t="inlineStr"[^>]*><is><t[^>]*>123\.456\.789-01<\/t>/);assert.match(sheet(adminFile),/Quantidade: 205/);assert.ok(!sheet(adminFile).includes('<f>'));assert.ok(sheet(adminFile).includes('&lt;b&gt;Texto&lt;/b&gt;'));
-  assert.match(sheet(adminFile),/<c r="H211"[^>]*><v>1370\.00<\/v>/); // 205 contratações, com 68 canceladas excluídas do total.
+  const adminFile=(await get('xlsx',admin,'depositoId=1')).buffer;
+  assert.equal(count(adminFile),205);
+  assert.match(sheet(adminFile),/<c r="D1"[^>]*><is><t[^>]*>TOTAL<\/t>/);
+  assert.doesNotMatch(sheet(adminFile), /<f>|CPF|123\.456\.789-01/);
+  assert.match(sheet(adminFile), /&lt;b&gt;Texto&lt;\/b&gt;/);
+  assert.equal((sheet(adminFile).match(/<c r="A\d+" s="10">/g)||[]).length,68);
+  assert.equal((sheet(adminFile).match(/<c r="D\d+" s="9"><v>/g)||[]).length,3); // Dois prestadores e o total geral.
+  assert.match(sheet(adminFile),/<c r="D208" s="9"><v>1370\.00<\/v>/);
   const readyFile=(await get('xlsx',admin,'depositoId=1&situacao=PRONTAS_PARA_LIBERAR')).buffer;
   assert.equal(count(readyFile),69);
-  assert.equal((sheet(readyFile).match(/>Pronta para liberar<\/t>/g)||[]).length,69);
+  assert.match(sheet(readyFile), /TOTAL GERAL<\/t><\/is><\/c><c r="D\d+" s="9"><v>690\.00<\/v>/);
   for(const [query,expected] of [['inicio=2026-11-08&fim=2026-11-10',205],['inicio=2026-11-08&fim=2026-11-09',203],['inicio=2026-11-09&fim=2026-11-09',202],['inicio=2026-11-10',2],['fim=2026-11-08',1],['inicio=2026-11-11',0]])assert.equal(count((await get('xlsx',admin,'depositoId=1&'+query)).buffer),expected);
   const rangedList=await fetch(origin+'/api/pc04/contratacoes?depositoId=1&inicio=2026-11-08&fim=2026-11-09',{headers:{Cookie:admin}});assert.equal(rangedList.status,200);const rangedRows=await rangedList.json();assert.equal(rangedRows.registros.length,200);assert.ok(rangedRows.proximaPagina);assert.ok(rangedRows.registros.every(r=>r.DataServico>='2026-11-08'&&r.DataServico<='2026-11-09'));
   await get('xlsx',admin,'inicio=2026-11-10&fim=2026-11-09',400);await get('xlsx',admin,'inicio=2026-02-30',400);
   assert.equal(count((await get('xlsx',admin)).buffer),207);
   assert.equal(count((await get('xlsx',actors.gestorA.cookie)).buffer),205);
   assert.equal(count((await get('xlsx',actors.gestorB.cookie)).buffer),2);
-  const finance=(await get('xlsx',actors.financeiro.cookie)).buffer;assert.equal(count(finance),68);assert.ok(!sheet(finance).includes('ABERTA'));assert.ok(!sheet(finance).includes('CANCELADA'));
+  const finance=(await get('xlsx',actors.financeiro.cookie)).buffer;assert.equal(count(finance),68);assert.doesNotMatch(sheet(finance), /<c r="A\d+" s="10">/);
   const foreign=(await get('xlsx',actors.gestorB.cookie,'depositoId=1')).buffer;assert.equal(count(foreign),0);assert.ok(!sheet(foreign).includes('Depósito A'));
   const filters=new URLSearchParams({numero:'3',prestador:'José',depositoId:'1',centroCusto:'A',gestor:'Admin',dataServico:'2026-11-09',valor:'10,00',situacao:'LIBERADA'});assert.equal(count((await get('xlsx',admin,filters.toString())).buffer),1);
   assert.equal(count((await get('xlsx',admin,'numero=99999')).buffer),0);
   for(const query of ['antes=8','dataServico=2026-02-30','valor=1.001','depositoId=1x','situacao=FORJADA','prestador=a&prestador=b'])await get('xlsx',admin,query,400);
   assert.equal(count((await get('xlsx',admin,'prestador='+encodeURIComponent("'; DROP TABLE X--"))).buffer),0);
-  const pdf=await get('pdf',admin,'depositoId=1&inicio=2026-11-08&fim=2026-11-10');assert.equal(pdf.buffer.subarray(0,5).toString(),'%PDF-');assert.equal(pdf.headers.get('content-type'),'application/pdf');assert.ok((pdf.buffer.toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length>1);
+  const pdf=await get('pdf',admin,'depositoId=1&inicio=2026-11-08&fim=2026-11-10');
+  assert.equal(pdf.buffer.subarray(0,5).toString(),'%PDF-');
+  assert.equal(pdf.headers.get('content-type'),'application/pdf');
+  const {getDocument}=await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const task=getDocument({data:new Uint8Array(pdf.buffer),useSystemFonts:true});
+  try{
+   const document=await task.promise;
+   assert.ok(document.numPages>1);
+   let rows=0,totals=0;
+   for(let i=1;i<=document.numPages;i++){
+    const page=await document.getPage(i);
+    const {items}=await page.getTextContent();
+    const text=items.map(item=>item.str||'').join(' ').replace(/\s+/g,' ');
+    assert.match(text,/DATA NOME VALOR TOTAL/);
+    assert.match(text,/R\$ 10,00/);
+    rows+=(text.match(/R\$ 10,00/g)||[]).length;
+    totals+=(text.match(/TOTAL GERAL R\$ 1\.370,00/g)||[]).length;
+   }
+   assert.equal(rows,205);
+   assert.equal(totals,1);
+  }finally{await task.destroy();}
   const smallPdf=await get('pdf',actors.gestorB.cookie,'depositoId=1');assert.equal(smallPdf.buffer.subarray(0,5).toString(),'%PDF-');
   fs.mkdirSync('artifacts/pc04-export',{recursive:true});fs.writeFileSync('artifacts/pc04-export/contratacoes.xlsx',adminFile);fs.writeFileSync('artifacts/pc04-export/contratacoes.pdf',pdf.buffer);fs.writeFileSync('artifacts/pc04-export/vazio.pdf',smallPdf.buffer);
   assert.equal(await snapshot(),before);assert.equal(Number((await db.query('SELECT COUNT(*) N FROM Seguranca.Auditoria'))[0].N),audits);

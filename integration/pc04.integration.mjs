@@ -127,8 +127,8 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
   assert.ok(!openRows.some(record=>String(record.ContratacaoId)===String(id)));
   assert.equal((await detail(owner)).registro.Situacao,readyFilter);
   const exported=await exportContracts(cfg,Number(row.GestorResponsavelId),{situacao:readyFilter,...readyScope});
-  assert.deepEqual(exported.registros.map(record=>String(record.ContratacaoId)),[String(id)]);
-  assert.equal(exported.registros[0].Status,'Pronta para liberar');
+   assert.equal(exported.quantidade,1);
+   assert.deepEqual(exported.grupos.flatMap(group=>group.registros.map(record=>record.DataServico)),[serviceDay]);
   assert.match(exported.filtrosTexto,/Prontas para liberar/);
   await expectStatus(await post(owner,'/'+id+'/previstos',{versao:Number(row.Versao),...planned}),409);
   assert.equal((await detail(owner)).registro.DataServico,serviceDay);

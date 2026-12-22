@@ -16,7 +16,7 @@ const contractPath = '/api/pc04/contratacoes';
 const queuePath = '/api/financeiro/contratacoes';
 const planningFilter = 'PRE_LIBERADAS_E_AGUARDANDO_PAGAMENTO';
 
-test('Pré-liberação no Portal: Gestor prevê, Coordenador libera e Financeiro registra a baixa', {
+test('Pré-liberação no Portal: Gestor e Coordenador publicam previsão e Financeiro registra a baixa', {
   skip: process.env.PRE_RELEASE_SQL_TESTS !== 'YES', timeout: 240_000,
 }, async t => {
   const sqlServer = 'localhost\\SQLEXPRESS';
@@ -90,6 +90,8 @@ test('Pré-liberação no Portal: Gestor prevê, Coordenador libera e Financeiro
     const manager = await actor('gestor-norte', 'GESTOR', [1]);
     const otherManager = await actor('gestor-sul', 'GESTOR', [2]);
     const coordinator = await actor('coordenador', 'COORDENADOR', [1]);
+    const otherCoordinator = await actor('coordenador-sul', 'COORDENADOR', [2]);
+    const director = await actor('diretor', 'DIRETOR', [1]);
     const finance = await actor('financeiro', 'FINANCEIRO', []);
 
     const pageErrors = [];
@@ -133,7 +135,13 @@ test('Pré-liberação no Portal: Gestor prevê, Coordenador libera e Financeiro
     const queue = filter => call(finance.context, queuePath + '?situacao=' + filter);
     const batch = () => call(finance.context, `/api/financeiro/recibos/previa?inicio=${day}&fim=${day}`);
     await action(otherManager, target, 'pre-liberar', {}, 404);
+    await action(otherCoordinator, target, 'pre-liberar', {}, 404);
     await action(finance, target, 'pre-liberar', {}, 403);
+    assert.equal((await call(coordinator.context, operational)).podePreLiberar, true);
+    assert.equal((await call(director.context, operational)).podePreLiberar, false);
+    assert.equal((await action(director, target, 'pre-liberar', {}, 403)).erro, 'PRE_LIBERACAO_SEM_PERMISSAO');
+    assert.equal((await call(admin, operational)).podePreLiberar, false);
+    await action({ context: admin }, target, 'pre-liberar', {}, 404);
     assert.deepEqual((await queue(planningFilter)).registros.map(row => String(row.ContratacaoId)), [String(baseline.ContratacaoId)]);
 
     await waitForBudget(52);
@@ -143,6 +151,16 @@ test('Pré-liberação no Portal: Gestor prevê, Coordenador libera e Financeiro
     const estimated = await mutation(managerPage, operational + '/pre-liberar', () =>
       operationalDialog.getByRole('button', { name: 'Pré-liberar', exact: true }).click());
     await operationalDialog.getByRole('button', { name: 'Retirar pré-liberação', exact: true }).waitFor();
+    const headerBadges = operationalDialog.locator('.pc04-dialog-header .pc04-status');
+    assert.deepEqual(await headerBadges.allTextContents(), ['Aberto', 'Pré-liberado']);
+    await operationalDialog.getByRole('button', { name: 'Fechar contratação', exact: true }).click();
+    const statusCell = managerPage.locator(`#pc04Page tr[data-contract="${id}"] [data-column="situacao"]`);
+    await statusCell.getByText('Pré-liberado', { exact: true }).waitFor();
+    const rowBadges = statusCell.locator('.pc04-status');
+    assert.deepEqual(await rowBadges.allTextContents(), ['Aberto', 'Pré-liberado']);
+    const openBadge = await rowBadges.first().boundingBox();
+    const forecastBadge = await rowBadges.last().boundingBox();
+    assert.ok(forecastBadge.y >= openBadge.y + openBadge.height);
     const operationDetail = await call(manager.context, operational);
     assert.equal(operationDetail.registro.Status, 'ABERTA');
     assert.equal(operationDetail.registro.Situacao, 'PRE_LIBERADA');
@@ -237,10 +255,10 @@ test('Pré-liberação no Portal: Gestor prevê, Coordenador libera e Financeiro
     assert.equal(settlement.anexos[0].Nome, attachment.name);
 
     const pending = await create('2026-11-03', '80.00');
-    const forecast = (await action(manager, pending, 'pre-liberar')).resultado;
+    const forecast = (await action(coordinator, pending, 'pre-liberar')).resultado;
     const revised = (await action(manager, forecast, 'revisar', { valor: '80.25', motivo: 'Acordo sintético atualizado' })).resultado;
     assert.equal((await queue('PRE_LIBERADO')).registros[0].ValorExibido, '80.25');
-    const withdrawn = (await action(manager, revised, 'retirar-pre-liberacao')).resultado;
+    const withdrawn = (await action(coordinator, revised, 'retirar-pre-liberacao')).resultado;
     assert.equal(withdrawn.Status, 'ABERTA');
     assert.deepEqual((await queue('PRE_LIBERADO')).registros, []);
     const estimatedAgain = (await action(manager, withdrawn, 'pre-liberar')).resultado;

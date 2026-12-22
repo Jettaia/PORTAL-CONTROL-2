@@ -15,12 +15,13 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  page.setDefaultTimeout(4000);
  const errors=[],writes=[];
  page.on('pageerror',error=>errors.push(error.message));
- const base={DepositoId:1,Deposito:'Depósito A',DataServico:'2026-12-03',Status:'ABERTA',InicioPrevisto:'2026-12-03T22:00',FimPrevisto:'2026-12-04T06:00',EntradaReal:'2026-12-03T22:15',SaidaReal:'2026-12-04T06:05',Valor:'0.10',Versao:7};
- const rows=[{Valor:'1200.20'},{},{SaidaReal:null},{HorarioPendenteId:8},{Status:'LIBERADA'},{Status:'CANCELADA'},{PagoEmUtc:'2026-12-04T10:00'},{LiberacaoBloqueada:true},{Valor:'0.40'},{},{}]
+ const base={DepositoId:1,Deposito:'Depósito A',DataServico:'2026-12-03',Status:'ABERTA',InicioPrevisto:'2026-12-03T22:00',FimPrevisto:'2026-12-04T06:00',EntradaReal:'2026-12-03T22:15',SaidaReal:'2026-12-04T06:05',EntradaOrigem:'TOKEN',SaidaOrigem:'TOKEN',Valor:'0.10',Versao:7};
+ const rows=[{Valor:'1200.20'},{},{SaidaReal:null,SaidaOrigem:null},{HorarioPendenteId:8},{Status:'LIBERADA',EntradaOrigem:'MANUAL',SaidaOrigem:'MANUAL'},{Status:'CANCELADA',EntradaOrigem:null,SaidaOrigem:null},{PagoEmUtc:'2026-12-04T10:00'},{LiberacaoBloqueada:true},{Valor:'0.40'},{},{}]
   .map((overrides,index)=>({...base,ContratacaoId:index+1,Numero:index+1,Prestador:'Prestador '+(index+1),...overrides}));
  const longMotive='Reforço de pessoal para a segunda equipe de recebimento e conferência. '.repeat(8).trim();
  Object.assign(rows[0],{MotivoContratacao:longMotive,EntradaOrigem:'TOKEN',SaidaOrigem:'MANUAL',TotalContratacoesPrestador:4,
-  Observacoes:[{tipo:'ENTRADA_JUSTIFICADA',motivo:'A equipe aguardou liberação na portaria.'},{tipo:'HORARIOS',motivo:'A saída foi conferida pela supervisão.'}]});
+  Observacoes:[{tipo:'ENTRADA_JUSTIFICADA',motivo:'A equipe aguardou liberação na portaria.'},{tipo:'HORARIOS',motivo:'A saída foi conferida pela supervisão.'}],
+  Justificativa:{id:'900',texto:'Observação digitada.'}});
  rows[3].Observacoes=[{tipo:'HORARIO_SOL',motivo:'O tablet estava indisponível no encerramento do turno e os horários foram encaminhados para conferência.'}];
  rows[4].Observacoes=[{tipo:'HORARIO_APROV',motivo:'Horários confirmados.'}];
  let operational=true,manager=false,holdWrite;
@@ -71,24 +72,32 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  assert.equal(await page.getByText('Consulte os serviços e acompanhe cada contratação.',{exact:true}).count(),0);
  assert.equal(await page.getByText('Serviços contratados, do agendamento à liberação.',{exact:true}).count(),0);
  const table=page.getByRole('region',{name:'Lista de contratações'});
- assert.deepEqual(await table.locator('th[data-column]').allTextContents(),['Contratação / prestador','Total de contratações','Motivo da contratação','Serviço','Horário trabalhado','Valor (R$)','Observações','Situação','Ações']);
+ assert.deepEqual(await table.locator('th[data-column]').allTextContents(),['Contratação / prestador','Total de contratações','Serviço','Horário trabalhado','Horário Manual','Valor (R$)','Observações','Situação','Ações']);
  const firstContract=table.locator('tr[data-contract="1"]');
  assert.equal(await firstContract.locator('[data-column=total-prestador]').innerText(),'4');
- const motive=firstContract.locator('[data-column=motivo]');
- const real=firstContract.locator('[data-column=horario]');
+ const schedule=(id,column)=>table.locator(`tr[data-contract="${id}"] td[data-column="${column}"]`);
  const observations=firstContract.locator('[data-column=observacoes]');
  assert.deepEqual(await firstContract.locator('[data-column=servico] > *').allTextContents(),['03/12/2026','22:00 – 06:00']);
- assert.deepEqual(await real.locator(':scope > *').allTextContents(),['03/12/2026','22:15 – 06:05']);
- await motive.locator('summary').press('Enter');
- await motive.getByText(longMotive,{exact:true}).waitFor();
- await motive.locator('summary').press('Enter');
- await observations.getByText('Ver 2 observações',{exact:true}).waitFor();
- assert.equal(await observations.getByText('A saída foi conferida pela supervisão.',{exact:true}).isVisible(),false);
- await observations.getByText('Ver 2 observações',{exact:true}).click();
- await observations.getByText('A saída foi conferida pela supervisão.',{exact:true}).waitFor();
- await observations.locator('summary').press('Enter');
- await table.locator('tr[data-contract="4"] [data-column=observacoes]').getByText('Ver observação',{exact:true}).waitFor();
- await table.locator('tr[data-contract="5"] [data-column=observacoes]').getByText('Horários confirmados.',{exact:true}).waitFor();
+ assert.equal(await table.getByText(longMotive,{exact:true}).count(),0);
+ assert.deepEqual(await schedule(1,'horario').locator(':scope > *').allTextContents(),['03/12/2026','22:15 – —']);
+ assert.deepEqual(await schedule(1,'horario-manual').locator(':scope > *').allTextContents(),['04/12/2026','— – 06:05']);
+ assert.deepEqual(await schedule(2,'horario').locator(':scope > *').allTextContents(),['03/12/2026','22:15 – 06:05']);
+ assert.equal(await schedule(2,'horario-manual').innerText(),'—');
+ assert.equal(await schedule(5,'horario').innerText(),'—');
+ assert.deepEqual(await schedule(5,'horario-manual').locator(':scope > *').allTextContents(),['03/12/2026','22:15 – 06:05']);
+ assert.equal(await schedule(6,'horario').innerText(),'—');
+ assert.equal(await schedule(6,'horario-manual').innerText(),'—');
+ assert.equal(await observations.innerText(),'Observação digitada.');
+ await observations.getByRole('button',{name:'Editar justificativa da contratação 1'}).press('Enter');
+ const observationInput=observations.getByRole('textbox',{name:'Justificativa da contratação 1'});
+ assert.equal(await observationInput.inputValue(),'Observação digitada.');
+ await observationInput.fill('Rascunho');
+ await observations.getByRole('button',{name:'Cancelar',exact:true}).click();
+ assert.equal(await observations.innerText(),'Observação digitada.');
+ await observations.click({position:{x:3,y:3}});
+ await observationInput.waitFor();
+ await observations.getByRole('button',{name:'Cancelar',exact:true}).click();
+ for(const id of [4,5])assert.equal(await schedule(id,'observacoes').innerText(),'Adicionar justificativa');
  await table.locator('tr[data-contract="3"] [data-column=horario]').getByText('22:15 – —',{exact:true}).waitFor();
  assert.equal(await release.isDisabled(),true);
  const firstName=firstContract.getByText('Prestador 1',{exact:true});
