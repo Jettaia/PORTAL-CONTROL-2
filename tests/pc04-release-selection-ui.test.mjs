@@ -19,9 +19,10 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  const rows=[{Valor:'1200.20'},{},{SaidaReal:null,SaidaOrigem:null},{HorarioPendenteId:8},{Status:'LIBERADA',EntradaOrigem:'MANUAL',SaidaOrigem:'MANUAL'},{Status:'CANCELADA',EntradaOrigem:null,SaidaOrigem:null},{PagoEmUtc:'2026-12-04T10:00'},{LiberacaoBloqueada:true},{Valor:'0.40'},{},{}]
   .map((overrides,index)=>({...base,ContratacaoId:index+1,Numero:index+1,Prestador:'Prestador '+(index+1),...overrides}));
  const longMotive='Reforço de pessoal para a segunda equipe de recebimento e conferência. '.repeat(8).trim();
- Object.assign(rows[0],{MotivoContratacao:longMotive,EntradaOrigem:'TOKEN',SaidaOrigem:'MANUAL',TotalContratacoesPrestador:4,
+ Object.assign(rows[0],{MotivoContratacao:longMotive,EntradaOrigem:'TOKEN',SaidaOrigem:'MANUAL',TotalContratacoesPrestador:4,TotalContratacoesComProblemaPonto:2,
   Observacoes:[{tipo:'ENTRADA_JUSTIFICADA',motivo:'A equipe aguardou liberação na portaria.'},{tipo:'HORARIOS',motivo:'A saída foi conferida pela supervisão.'}],
   Justificativa:{id:'900',texto:'Observação digitada.'}});
+ rows[1].TotalContratacoesComProblemaPonto=0;
  rows[3].Observacoes=[{tipo:'HORARIO_SOL',motivo:'O tablet estava indisponível no encerramento do turno e os horários foram encaminhados para conferência.'}];
  rows[4].Observacoes=[{tipo:'HORARIO_APROV',motivo:'Horários confirmados.'}];
  let operational=true,manager=false,holdWrite;
@@ -72,10 +73,12 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  assert.equal(await page.getByText('Consulte os serviços e acompanhe cada contratação.',{exact:true}).count(),0);
  assert.equal(await page.getByText('Serviços contratados, do agendamento à liberação.',{exact:true}).count(),0);
  const table=page.getByRole('region',{name:'Lista de contratações'});
- assert.deepEqual(await table.locator('th[data-column]').allTextContents(),['Contratação / prestador','Total de contratações','Serviço','Horário trabalhado','Horário Manual','Valor (R$)','Observações','Situação','Ações']);
+ assert.deepEqual(await table.locator('th[data-column]').allTextContents(),['Contratação / prestador','Total de contratações','Problemas no ponto','Serviço','Horário trabalhado','Horário Manual','Valor (R$)','Observações','Situação','Ações']);
  const firstContract=table.locator('tr[data-contract="1"]');
  assert.equal(await firstContract.locator('[data-column=total-prestador]').innerText(),'4');
  const schedule=(id,column)=>table.locator(`tr[data-contract="${id}"] td[data-column="${column}"]`);
+ assert.equal(await schedule(1,'problemas-ponto').innerText(),'2');
+ assert.equal(await schedule(2,'problemas-ponto').innerText(),'0');
  const observations=firstContract.locator('[data-column=observacoes]');
  assert.deepEqual(await firstContract.locator('[data-column=servico] > *').allTextContents(),['03/12/2026','22:00 – 06:00']);
  assert.equal(await table.getByText(longMotive,{exact:true}).count(),0);

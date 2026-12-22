@@ -10,7 +10,7 @@ export async function clientesReady(cfg, db) {
  return Number(row?.Pronto)===1;
 }
 export async function contractContextReady(cfg, db){
- if(!cfg.pc04||!cfg.clientes)return false;
+ if(!cfg.pc04)return false;
  const [row]=await db.query("SELECT CASE WHEN OBJECT_ID(N'Operacao.ContratacaoContexto',N'U') IS NOT NULL THEN 1 ELSE 0 END Pronto");
  return Number(row?.Pronto)===1;
 }

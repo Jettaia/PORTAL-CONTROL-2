@@ -32,7 +32,7 @@
  <table role="table"><thead role="rowgroup"><tr role="row">
  <th scope="col" role="columnheader" id="fin01SelectHeader" class="fin01-select-cell" hidden></th>
  <th scope="col" role="columnheader" class="fin01-number">Contratação</th><th scope="col" role="columnheader">Prestador / depósito</th>
- <th scope="col" role="columnheader" class="fin01-cost-center">Centro de custo</th><th scope="col" role="columnheader">Clientes</th>
+ <th scope="col" role="columnheader" class="fin01-cost-center">Centro de custo</th>
  <th scope="col" role="columnheader">Serviço / atividade</th><th scope="col" role="columnheader" class="fin01-release">Liberação</th>
  <th scope="col" role="columnheader" class="fin01-money">Valor</th><th scope="col" role="columnheader" class="fin01-status">Situação</th>
  <th scope="col" role="columnheader" class="fin01-receipt">Recibo</th><th scope="col" role="columnheader" class="fin01-detail-cell"><span class="fin01-sr">Detalhes</span></th>
@@ -114,10 +114,7 @@
    if(checkbox){const label=el('label');label.htmlFor=checkbox.id;label.append(providerName);provider.append(label);}
    else provider.append(providerName);
    provider.append(el('small',row.Deposito));
-   const clients=el('td',undefined,'fin01-clients');
-   if(row.Clientes?.length)clients.append(...row.Clientes.map(client=>el('div',client.Nome)));
-   else clients.textContent='—';
-   tr.append(provider,el('td',row.CentroCusto||'—','fin01-cost-center'),clients);
+   tr.append(provider,el('td',row.CentroCusto||'—','fin01-cost-center'));
    const service=el('td');service.append(el('span',serviceDate(row.DataServico)),el('small',row.Tipo));tr.append(service);
    const release=el('td',timestamp(row.LiberadoEmUtc),'fin01-release');tr.append(release,el('td',amount(displayAmount(row)),'fin01-money'));
    const status=el('td'),badge=statusBadge(row.Situacao);status.append(badge);tr.append(status);

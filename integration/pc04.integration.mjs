@@ -14,7 +14,7 @@ import {hashToken} from '../src/security.js';
 import {encryptedSecret} from '../src/mfa-b2b.js';
 import {hotp} from '../src/totp.js';
 import {nvarcharLiteral as s} from '../src/auth-db.js';
-import {exportData as exportContracts} from '../src/pc04.js';
+import {exportData as exportContracts,list as listContracts} from '../src/pc04.js';
 
 
 
@@ -53,7 +53,7 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
   const [plannedDay,serviceDay,nextDay,paymentDay,cancellationDay]=[1,2,3,4,5].map(days=>dateInBrasilia.format(testStart+days*86400000));
   const body={depositoId:1,gestorId:aId,prestadorId:Number(provider),tipoServicoId:1,inicioPrevisto:serviceDay+'T22:00',fimPrevisto:nextDay+'T06:00',valor:'125.50'};
   const post=(cookie,suffix,data)=>call(root+suffix,{cookie,body:data});
-  const expectStatus=async(response,status)=>{assert.equal(response.status,status,JSON.stringify(await response.clone().json()));return response.json();};
+  const expectStatus=async(response,status)=>{const raw=await response.text();assert.equal(response.status,status,raw);return JSON.parse(raw);};
   const readyFilter='PRONTAS_PARA_LIBERAR';
   const readyIds=async(cookie,filters={})=>{
    const query=new URLSearchParams({situacao:readyFilter,...filters});
@@ -203,6 +203,89 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
    await db.query(`INSERT Operacao.ContratacaoContexto(ContratacaoId,Observacao) VALUES(${id},N'Contexto restrito à operação');`);
    const financeList=await expectStatus(await call(root,{cookie:finance}),200);
    assert.equal(financeList.registros.find(r=>String(r.ContratacaoId)===String(id)).MotivoContratacao,null);
+  });
+
+  await t.test('bloco confere sobreposição, grava todos com o mesmo valor e repete sem duplicar',async()=>{
+   // Start a fresh HTTP window for this scenario, which has its own series of requests.
+   await new Promise(resolve=>server.close(resolve));
+   server=createApp(cfg).listen(cfg.port,'127.0.0.1');
+   await new Promise((resolve,reject)=>{server.once('listening',resolve);server.once('error',reject);});
+   const [second]=await db.query("INSERT Cadastro.Prestador(Nome,CPF) OUTPUT inserted.PrestadorId VALUES(N'Zelador de teste','98765432100')");
+   await db.query(`INSERT Cadastro.PrestadorDeposito(PrestadorId,DepositoId,ConcedidoPor) VALUES(${second.PrestadorId},1,${aId})`);
+   const day=dateInBrasilia.format(testStart+7*86400000),previousDay=dateInBrasilia.format(testStart+6*86400000);
+   const input={depositoId:1,gestorId:aId,tipoServicoId:1,inicioPrevisto:day+'T05:00',fimPrevisto:day+'T12:00',
+    valor:'125.55',observacao:'Reforço da operação',prestadorIds:[String(provider),String(second.PrestadorId)]};
+   const preview=async data=>expectStatus(await post(a,'/bloco/previa',data),200);
+   const count=async()=>Number((await db.query(`SELECT COUNT(*) N FROM Operacao.Contratacao WHERE DataServico='${day}'`))[0].N);
+   await expectStatus(await post(undefined,'/bloco/previa',input),401);
+   await expectStatus(await post(finance,'/bloco/previa',input),403);
+   await expectStatus(await post(b,'/bloco/previa',{...input,gestorId:bId}),403);
+   await expectStatus(await post(a,'/bloco/previa',{...input,prestadorIds:[String(provider),String(provider)]}),400);
+   const first=await preview(input);
+   assert.equal(first.total,'251.10');assert.ok(first.prestadores.every(p=>!p.sobreposicao));
+   const request={...input,blocoId:crypto.randomUUID(),confirmacao:first.confirmacao};
+   assert.equal(await count(),0);
+   await expectStatus(await post(b,'/bloco',{...request,gestorId:bId}),403);
+   await expectStatus(await post(a,'',{...body,inicioPrevisto:previousDay+'T22:00',fimPrevisto:day+'T06:00'}),201);
+   const conflict=await expectStatus(await post(a,'/bloco',request),409);
+   assert.equal(conflict.erro,'PREVIA_BLOCO_ALTERADA');
+   assert.deepEqual(conflict.previa.prestadores.filter(p=>p.sobreposicao).map(p=>p.id),[String(provider)]);
+   request.confirmacao=conflict.previa.confirmacao;
+   await db.query(`UPDATE Cadastro.Prestador SET Ativo=0 WHERE PrestadorId=${second.PrestadorId}`);
+   const revoked=await expectStatus(await post(a,'/bloco',request),409);
+   assert.deepEqual(revoked.prestadorIds,[String(second.PrestadorId)]);
+   assert.equal(await count(),0);
+   await db.query(`UPDATE Cadastro.Prestador SET Ativo=1 WHERE PrestadorId=${second.PrestadorId}`);
+   await db.query(`CREATE TRIGGER Seguranca.PC04BlocoTest ON Seguranca.Auditoria AFTER INSERT AS
+    IF EXISTS(SELECT 1 FROM inserted WHERE Acao='PC04_CRIAR' AND JSON_VALUE(DetalhesJson,'$.dados.prestadorId')='${second.PrestadorId}')
+     THROW 51000,N'Falha de auditoria do segundo prestador',1;`);
+   try{
+    await expectStatus(await post(a,'/bloco',request),503);
+    assert.equal(await count(),0,'uma falha no segundo prestador reverte o bloco inteiro');
+   }finally{await db.query('DROP TRIGGER Seguranca.PC04BlocoTest');}
+   const [saved,replay]=await Promise.all([1,2].map(async()=>expectStatus(await post(a,'/bloco',request),201)));
+   assert.deepEqual(replay,saved);
+   assert.equal(saved.resultado.registros.length,2);
+   assert.equal(saved.resultado.total,'251.10');
+   assert.equal(await count(),2);
+   const [firstNumber,secondNumber]=saved.resultado.registros.map(r=>BigInt(r.Numero));
+   assert.equal(secondNumber,firstNumber+1n);
+   for(const record of saved.resultado.registros){
+    const detail=await expectStatus(await call(root+'/'+record.ContratacaoId,{cookie:a}),200);
+    assert.equal(detail.registro.Valor,'125.55');
+    assert.equal(detail.registro.Observacao,input.observacao);
+    assert.equal(detail.registro.InicioPrevisto,input.inicioPrevisto);
+    assert.equal(detail.registro.FimPrevisto,input.fimPrevisto);
+    assert.equal(detail.eventos.filter(e=>e.Acao==='CRIAR').length,1);
+   }
+   await expectStatus(await post(a,'/bloco',{...request,valor:'25.55'}),409);
+   assert.equal(await count(),2);
+  });
+
+  await t.test('histórico de problemas no ponto conta a contratação uma vez, por período e escopo',async()=>{
+   const [worker]=await db.query("INSERT Cadastro.Prestador(Nome,CPF) OUTPUT inserted.PrestadorId VALUES(N'Prestador para contagem','11100022288')");
+   const today=dateInBrasilia.format(testStart),past=dateInBrasilia.format(testStart-45*86400000);
+   await db.query(`INSERT Operacao.Contratacao(Numero,DepositoId,PrestadorId,TipoServicoId,GestorResponsavelId,DataServico,
+    InicioPrevisto,FimPrevisto,EntradaReal,SaidaReal,EntradaOrigem,SaidaOrigem,Valor,Status,CriadoPor)
+    SELECT n,deposito,${worker.PrestadorId},1,CASE WHEN deposito=1 THEN ${aId} ELSE ${bId} END,dia,
+     dia+'T08:00:00',dia+'T12:00:00',dia+'T'+entrada,dia+'T'+saida,origem,origem,100,status,1
+    FROM (VALUES
+     (200001,1,'${today}','07:29:59','12:30:01','TOKEN','ABERTA'),
+     (200002,1,'${today}','07:30:00','12:30:00','TOKEN','ABERTA'),
+     (200003,1,'${today}','07:00:00','12:45:00','MANUAL','ABERTA'),
+     (200004,1,'${today}','07:00:00','12:45:00','TOKEN','CANCELADA'),
+     (200005,1,'${past}','07:00:00','12:00:00','TOKEN','ABERTA'),
+     (200006,2,'${today}','07:00:00','12:00:00','TOKEN','ABERTA')
+    ) AS ponto(n,deposito,dia,entrada,saida,origem,status);`);
+   const filters={depositoId:'1',numero:'200001'};
+   const counts=async(actor,periodoContagem)=>{
+    const {registros:[row]}=await listContracts(cfg,actor,undefined,{...filters,periodoContagem});
+    assert.equal(row.PontoForaHorario,1);
+    return [row.TotalContratacoesPrestador,row.TotalContratacoesComProblemaPonto];
+   };
+   assert.deepEqual(await counts(aId,'30'),[3,1]);
+   assert.deepEqual(await counts(aId,'90'),[4,2]);
+   assert.deepEqual(await counts(1,'90'),[5,3]);
   });
 
  }finally{

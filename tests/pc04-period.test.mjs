@@ -16,7 +16,7 @@ test('PC04 período da contagem fica no histórico autorizado, separado da lista
  const db={query:async sql=>{
   queries.push(sql);
   if(sql.startsWith('SELECT u.UsuarioId'))return [{UsuarioId:7,Financeiro:1}];
-  if(sql.startsWith('WITH ConsultaTotal'))return [{ContratacaoId:80,NoEscopoOperacional:1,TotalContratacoesPrestador:2,ValorTotal:'180.00'}];
+  if(sql.startsWith('WITH ConsultaTotal'))return [{ContratacaoId:80,NoEscopoOperacional:1,TotalContratacoesPrestador:2,TotalContratacoesComProblemaPonto:1,ValorTotal:'180.00'}];
   return [];
  },beginTransaction:async()=>{},commit:async()=>{},rollback:async()=>{},close:async()=>{}};
  t.mock.method(odbc,'connect',async()=>db);
@@ -24,10 +24,12 @@ test('PC04 período da contagem fica no histórico autorizado, separado da lista
  const sql=queries.at(-1),[page,history]=sql.split('OUTER APPLY(SELECT COUNT(*) Total');
  assert.equal(result.valorTotal,'180.00');
  assert.equal(result.registros[0].TotalContratacoesPrestador,2);
+ assert.equal(result.registros[0].TotalContratacoesComProblemaPonto,1);
  assert.match(page,/c\.DataServico>='2026-11-15'/);
  assert.match(page,/c\.ContratacaoId<99/);
  assert.doesNotMatch(page,/h\.DataServico/);
  assert.match(history,/h\.PrestadorId=pagina\.PrestadorId/);
+ assert.match(history,/COUNT\(CASE WHEN \(h\.EntradaOrigem='TOKEN'.+>1800\) OR \(h\.SaidaOrigem='TOKEN'.+>1800\) THEN 1 END\)/);
  assert.match(history,/h\.Status<>'CANCELADA'/);
  assert.match(history,/h\.Status='LIBERADA'/);
  assert.match(history,/uf\.UsuarioId=7 AND uf\.DepositoId=h\.DepositoId AND uf\.RevogadoEmUtc IS NULL/);

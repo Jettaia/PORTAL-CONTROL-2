@@ -4,7 +4,7 @@ import express from 'express';
 import {chromium} from 'playwright';
 import fs from 'node:fs';
 
-test('financeiro mostra centro de custo e clientes da contratação em colunas próprias',async t=>{
+test('financeiro mostra centro de custo e omite clientes de contratações anteriores',async t=>{
  const app=express();
  app.get('/fixture',(_req,res)=>res.send('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/fin01.css"><link rel="stylesheet" href="/pilot-design.css"><main id="dashboard"><section id="fin01Page" class="view-section"></section></main><script src="/fin01.js"></script>'));
  app.use(express.static('public'));
@@ -33,23 +33,21 @@ test('financeiro mostra centro de custo e clientes da contratação em colunas p
  const headings=await table.getByRole('columnheader').allTextContents();
  const providerColumn=headings.indexOf('Prestador / depósito');
  const costCenterColumn=headings.indexOf('Centro de custo');
- const clientsColumn=headings.indexOf('Clientes');
  assert.equal(costCenterColumn,providerColumn+1,'centro de custo tem coluna própria após prestador / depósito');
- assert.equal(clientsColumn,costCenterColumn+1,'clientes têm coluna própria após centro de custo');
+ assert.equal(headings.includes('Clientes'),false);
  const cells=id=>table.locator(`tr[data-contract="${id}"] td`);
  for(const width of [1440,1024,390,320,1440]){
   await page.setViewportSize({width,height:900});
   assert.equal(await cells(1).nth(providerColumn).locator('small').textContent(),'Depósito Norte');
   assert.equal(await cells(1).nth(costCenterColumn).textContent(),'CC-001 <Norte>');
-  assert.deepEqual((await cells(1).nth(clientsColumn).innerText()).split('\n'),clientes.map(c=>c.Nome));
+  assert.equal(await table.getByText(clientes[0].Nome,{exact:true}).count(),0);
   assert.equal(await cells(2).nth(costCenterColumn).textContent(),'—');
-  assert.equal(await cells(2).nth(clientsColumn).textContent(),'—');
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.ok(await table.evaluate(el=>el.scrollWidth<=el.clientWidth),`a fila cabe em ${width}px`);
   assert.ok(await cells(1).evaluateAll(items=>items.every(el=>getComputedStyle(el).textAlign==='center'&&el.scrollWidth<=el.clientWidth)),`células centralizadas e sem recorte em ${width}px`);
   assert.ok(await table.getByRole('columnheader').evaluateAll(items=>items.every(el=>getComputedStyle(el).textAlign==='center')));
   if(width<=390){
-   assert.equal(await cells(1).nth(clientsColumn).evaluate(el=>getComputedStyle(el,'::before').content), '"Clientes" / ""');
+   assert.equal(await cells(1).nth(costCenterColumn).evaluate(el=>getComputedStyle(el,'::before').content), '"Centro de custo" / ""');
    assert.ok(await table.getByRole('checkbox',{name:'Selecionar todas as contratações carregadas'}).isVisible());
    assert.ok(await table.getByRole('button',{name:'Detalhes da contratação 1'}).isVisible());
   }

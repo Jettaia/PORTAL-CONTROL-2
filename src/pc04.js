@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {withDb,intLiteral as n,nvarcharLiteral as s} from './auth-db.js';
 import {localSupervisorSql,roleSql} from './access-policy.js';
 import {assertMfa} from './b4.js';
@@ -9,6 +10,8 @@ const yes=v=>v===true||v===1||v===1n||v==='1';
 const json=value=>JSON.stringify(value,(_key,v)=>typeof v==='bigint'?v.toString():v);
 const keys=(body,allowed)=>{if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!allowed.includes(k)))fail('CAMPOS_INVALIDOS');};
 const serviceDay=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'});
+const batchLimit=50;
+const creationFields=['depositoId','tipoServicoId','gestorId','dataServico','inicioPrevisto','fimPrevisto','valor','motivo','observacao'];
 function identifier(value){if(!['string','number','bigint'].includes(typeof value)||!/^[1-9]\d*$/.test(String(value)))fail('IDENTIFICADOR_INVALIDO');try{return n(value);}catch{fail('IDENTIFICADOR_INVALIDO');}}
 function date(value){
  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value)||value<'2000-01-01'||value>'9998-12-31')fail('DATA_INVALIDA');
@@ -48,19 +51,16 @@ function retroactiveReason(user,serviceDate,motivo,previousDate){
 }
 function version(value){if(!Number.isSafeInteger(value)||value<1)fail('VERSAO_INVALIDA');return value;}
 function creationInput(body){
- keys(body,['depositoId','prestadorId','tipoServicoId','gestorId','dataServico','inicioPrevisto','fimPrevisto','valor','motivo','clienteId','clienteIds','observacao']);
- const v={depositoId:identifier(body.depositoId),prestadorId:identifier(body.prestadorId),tipoServicoId:identifier(body.tipoServicoId),gestorId:identifier(body.gestorId),dataServico:timestamp(body.inicioPrevisto).slice(0,10),inicioPrevisto:body.inicioPrevisto,fimPrevisto:body.fimPrevisto,valor:money(body.valor)};
+ const v={depositoId:identifier(body.depositoId),tipoServicoId:identifier(body.tipoServicoId),gestorId:identifier(body.gestorId),dataServico:timestamp(body.inicioPrevisto).slice(0,10),inicioPrevisto:body.inicioPrevisto,fimPrevisto:body.fimPrevisto,valor:money(body.valor)};
  if(body.dataServico!==undefined&&date(body.dataServico)!==v.dataServico)fail('PERIODO_INVALIDO');
  period(v.inicioPrevisto,v.fimPrevisto,v.dataServico);return v;
 }
-function creationContext(body){
- const posted=body.clienteIds;
- if(posted!==undefined&&(!Array.isArray(posted)||body.clienteId!=null))fail('CLIENTES_INVALIDOS');
- const clienteIds=[...new Set((posted??(body.clienteId==null?[]:[body.clienteId])).map(identifier))];
+function creationObservation(cfg,body){
  if(body.observacao!=null&&typeof body.observacao!=='string')fail('OBSERVACAO_INVALIDA');
  const observacao=body.observacao?.trim()||null;
  if(observacao?.length>800)fail('OBSERVACAO_INVALIDA');
- return {clienteIds,observacao};
+ if(observacao&&!cfg.contratacaoContexto)fail('CONTEXTO_CONTRATACAO_INDISPONIVEL',409);
+ return observacao;
 }
 async function actorDb(db,actor,write){
  const uid=identifier(actor),row=(await db.query(`SELECT u.UsuarioId,CASE WHEN ${roleSql(uid,'ADMIN')} AND u.Perfil='ADMIN' THEN 1 ELSE 0 END Adm,CASE WHEN ${roleSql(uid,'COORDENADOR')} THEN 1 ELSE 0 END Coordenador,CASE WHEN ${roleSql(uid,'DIRETOR')} THEN 1 ELSE 0 END Diretor,CASE WHEN ${roleSql(uid,'GESTOR')} THEN 1 ELSE 0 END Gestor,CASE WHEN ${roleSql(uid,'FINANCEIRO')} THEN 1 ELSE 0 END Financeiro FROM Seguranca.Usuario u WITH(HOLDLOCK) WHERE u.UsuarioId=${uid} AND u.Ativo=1`))[0];
@@ -78,10 +78,13 @@ export const responsibleScope=branch=>`((${roleSql('u.UsuarioId','ADMIN')} AND u
 const pendingHoursMatch="hs.ContratacaoId=c.ContratacaoId AND hs.Status='PENDENTE'";
 const pointToleranceSeconds=30*60;
 const pointTypes={ENTRADA:{label:'Entrada',planned:'InicioPrevisto',actual:'EntradaReal',origin:'EntradaOrigem'},SAIDA:{label:'Saida',planned:'FimPrevisto',actual:'SaidaReal',origin:'SaidaOrigem'}};
+const pointOutsideTolerance=(alias,{planned,actual,origin})=>`(${alias}.${origin}='TOKEN' AND ABS(DATEDIFF_BIG(second,${alias}.${planned},${alias}.${actual}))>${pointToleranceSeconds})`;
 // An explanation belongs to one punch and to the exact scheduled and recorded times it covered.
-const pointJoins=Object.entries(pointTypes).map(([type,{label,planned,actual,origin}])=>` OUTER APPLY(
+const pointJoins=Object.entries(pointTypes).map(([type,point])=>{
+ const {label,planned,actual}=point;
+ return ` OUTER APPLY(
  SELECT CONVERT(varchar(19),c.${planned},126) Previsto,CONVERT(varchar(19),c.${actual},126) Real,nota.JustificativaId,nota.Motivo
- FROM (SELECT 1 Registro WHERE c.${origin}='TOKEN' AND ABS(DATEDIFF_BIG(second,c.${planned},c.${actual}))>${pointToleranceSeconds}) batida
+ FROM (SELECT 1 Registro WHERE ${pointOutsideTolerance('c',point)}) batida
  OUTER APPLY(
   SELECT TOP(1) CONVERT(varchar(20),a.AuditoriaId) JustificativaId,CONVERT(nvarchar(800),JSON_VALUE(a.DetalhesJson,'$.motivo')) Motivo
   FROM Seguranca.Auditoria a
@@ -91,7 +94,8 @@ const pointJoins=Object.entries(pointTypes).map(([type,{label,planned,actual,ori
    AND JSON_VALUE(a.DetalhesJson,'$.real')=CONVERT(varchar(19),c.${actual},126)
   ORDER BY a.AuditoriaId DESC
  ) nota
- ) ponto${label}`).join('');
+ ) ponto${label}`;
+}).join('');
 const pointPending=`(${Object.values(pointTypes).map(({label})=>`(ponto${label}.Previsto IS NOT NULL AND ponto${label}.JustificativaId IS NULL)`).join(' OR ')})`;
 const pointColumns=Object.values(pointTypes).map(({label})=>`,ponto${label}.Previsto Ponto${label}Previsto,ponto${label}.Real Ponto${label}Real,ponto${label}.JustificativaId Ponto${label}JustificativaId`).join('');
 const readyForRelease='PRONTAS_PARA_LIBERAR';
@@ -188,13 +192,9 @@ export async function catalog(cfg,actor){return transaction(cfg,actor,null,false
  const depositosFiltro=await db.query(`SELECT f.DepositoId,f.Nome FROM Cadastro.Deposito f WHERE ${scope(actor,user,'f')} ORDER BY f.Nome,f.DepositoId`);
  if(!user.operational)return {depositosFiltro,pc04:true,podeOperar:false,podeLiberar:false,podeAprovarHorarios:false,depositos:[],tipos:[],prestadores:[],gestores:[]};
  const registros={depositosFiltro,pc04:true,podeOperar:true,podeLancarRetroativo:user.admin,podeAprovarHorarios:user.admin||user.coordinator,depositos:await db.query(`SELECT f.DepositoId,f.Nome,f.CentroCusto FROM Cadastro.Deposito f WHERE f.Ativo=1 AND ${scope(actor,user,'f')} ORDER BY f.Nome`),tipos:await db.query('SELECT TipoServicoId,Nome FROM Cadastro.TipoServico WHERE Ativo=1 ORDER BY Nome'),prestadores:await db.query(`SELECT p.PrestadorId,p.Nome,p.CPF,pf.DepositoId FROM Cadastro.Prestador p JOIN Cadastro.PrestadorDeposito pf ON pf.PrestadorId=p.PrestadorId AND pf.RevogadoEmUtc IS NULL JOIN Cadastro.Deposito f ON f.DepositoId=pf.DepositoId AND f.Ativo=1 WHERE p.Ativo=1 AND ${scope(actor,user,'f')} ORDER BY p.Nome,pf.DepositoId`),gestores:await db.query(`SELECT u.UsuarioId,u.Nome,f.DepositoId FROM Seguranca.Usuario u CROSS JOIN Cadastro.Deposito f WHERE u.Ativo=1 AND f.Ativo=1 AND ${scope(actor,user,'f')} AND ${responsibleScope('f.DepositoId')} ORDER BY u.Nome,u.UsuarioId,f.DepositoId`)};
- if(cfg.contratacaoContexto)registros.clientes=await db.query(`SELECT c.ClienteId,c.Nome,cd.DepositoId
-  FROM Cadastro.ClienteDeposito cd JOIN Cadastro.Cliente c ON c.ClienteId=cd.ClienteId
-  JOIN Cadastro.Deposito f ON f.DepositoId=cd.DepositoId AND f.Ativo=1
-  WHERE cd.Ativo=1 AND ${scope(actor,user,'f')} ORDER BY c.Nome,c.ClienteId,cd.DepositoId`);
- if(cfg.contratacaoClientesMultiplos)registros.clientesMultiplos=true;
+ if(cfg.contratacaoContexto)registros.contratacaoContexto=true;
  if(user.director)registros.supervisaoGlobal=true;
- return {...registros,podeLiberar:user.canRelease,podeLiberarAntesDoPrazo:user.canReleaseEarly};
+ return {...registros,limitePrestadoresPorBloco:batchLimit,podeLiberar:user.canRelease,podeLiberarAntesDoPrazo:user.canReleaseEarly};
 });}
 function depositIds(value){
  if(typeof value!=='string'||value.length>10000||!value.trim())fail('FILTRO_INVALIDO');
@@ -261,9 +261,12 @@ export async function list(cfg,actor,antes,filters={}){
   const depotAccess=scope(actor,user),access=user.director&&situation===readyForRelease?'1=1':visibility(actor,user);
   const matching=`FROM Operacao.Contratacao c${joins}${pointJoins} WHERE ${access}${filtered}${situationFilter(cfg,user,situation)}`;
   const notesVisible='pagina.NoEscopoOperacional=1';
-  const countColumn=countPeriod?`,CASE WHEN ${notesVisible} THEN historico.Total END TotalContratacoesPrestador`:'';
+  const countColumn=countPeriod?`,CASE WHEN ${notesVisible} THEN historico.Total END TotalContratacoesPrestador,
+   CASE WHEN ${notesVisible} THEN historico.ProblemasPonto END TotalContratacoesComProblemaPonto`:'';
   // Only aggregate the history for providers on the current page, within the reader's normal scope.
-  const countJoin=countPeriod?`OUTER APPLY(SELECT COUNT(*) Total FROM Operacao.Contratacao h
+  const countJoin=countPeriod?`OUTER APPLY(SELECT COUNT(*) Total,
+   COUNT(CASE WHEN ${Object.values(pointTypes).map(point=>pointOutsideTolerance('h',point)).join(' OR ')} THEN 1 END) ProblemasPonto
+   FROM Operacao.Contratacao h
    WHERE h.PrestadorId=pagina.PrestadorId AND ${notesVisible} AND h.Status<>'CANCELADA'
    AND ${visibility(actor,user,'h')}${providerCountPeriod(countPeriod)}) historico`:'';
   const showProviderComment=user.operational&&cfg.prestadorComentarios===true;
@@ -358,18 +361,8 @@ export async function detail(cfg,actor,id){identifier(id);return transaction(cfg
   WHERE ContratacaoId=${identifier(id)} AND (VersaoContratacao=${Number(row.Versao)} OR Status='APROVADA')
   ${podeDecidirAntecipacao?'':`AND SolicitanteId=${uid}`} ORDER BY SolicitacaoId DESC`):[];
  if(cfg.contratacaoContexto&&podeOperar){
-  const [context]=await db.query(`SELECT x.ClienteId,c.Nome Cliente,x.Observacao
-   FROM Operacao.ContratacaoContexto x LEFT JOIN Cadastro.Cliente c ON c.ClienteId=x.ClienteId
-   WHERE x.ContratacaoId=${identifier(id)}`);
+  const [context]=await db.query(`SELECT Observacao FROM Operacao.ContratacaoContexto WHERE ContratacaoId=${identifier(id)}`);
   if(context)Object.assign(row,context);
-  if(cfg.contratacaoClientesMultiplos){
-   // Include singular records written by a prior runtime as well as the migrated selections.
-   const clientes=await db.query(`SELECT c.ClienteId,c.Nome FROM Cadastro.Cliente c JOIN (
-    SELECT ClienteId FROM Operacao.ContratacaoCliente WHERE ContratacaoId=${identifier(id)}
-    UNION SELECT ClienteId FROM Operacao.ContratacaoContexto WHERE ContratacaoId=${identifier(id)}
-   ) vinculos ON vinculos.ClienteId=c.ClienteId ORDER BY c.Nome,c.ClienteId`);
-   if(clientes.length)Object.assign(row,{Clientes:clientes,ClienteId:clientes[0].ClienteId,Cliente:clientes[0].Nome});
-  }
  }
  const result={registro:row,pc10:cfg.pc10===true&&!cfg.fin01,podeRegistrarHorariosDireto:podeOperar&&(user.admin||user.coordinator),podeOperar,podeLiberar:user.canRelease&&(podeOperar||user.director),podeLiberarAntesDoPrazo:user.canReleaseEarly,podeDecidirAntecipacao,podeSolicitarAntecipacao:user.podeSolicitarAntecipacao,liberacaoAntecipada:liberacaoAntecipada||null,podeAprovarHorarios:user.admin||user.coordinator,solicitacoesHorarios:user.operational?await db.query(`SELECT hs.SolicitacaoId,CONVERT(varchar(16),hs.EntradaReal,126) EntradaReal,CONVERT(varchar(16),hs.SaidaReal,126) SaidaReal,hs.Motivo,hs.SolicitanteId,u.Nome Solicitante,hs.Status,hs.DecididoPor,CONVERT(varchar(23),hs.DecididoEmUtc,126) DecididoEmUtc FROM Operacao.ContratacaoHorarioSolicitacao hs JOIN Seguranca.Usuario u ON u.UsuarioId=hs.SolicitanteId WHERE hs.ContratacaoId=${identifier(id)} ORDER BY hs.SolicitacaoId DESC`):[],...(cfg.pc05?{pc05:true,codigoRegistro:podeOperar?(await db.query(`SELECT LEFT(REPLACE(REPLACE(REPLACE(p.CPF,'.',''),'-',''),' ',''),4) CodigoRegistro FROM Cadastro.Prestador p WHERE p.PrestadorId=${identifier(row.PrestadorId)} AND LEN(REPLACE(REPLACE(REPLACE(p.CPF,'.',''),'-',''),' ',''))=11`))[0]?.CodigoRegistro||null:null}:{}),eventos:!user.director||podeOperar?await contractHistory(db,id):[]};
  const {PontoEntradaMotivo,PontoSaidaMotivo,...registro}=row;
@@ -393,40 +386,109 @@ export async function setPreRelease(cfg,actor,token,id,body,enabled){
   return record(db,actor,user,id,true);
  });
 }
-export async function create(cfg,actor,token,body){const v=creationInput(body),{clienteIds,observacao}=creationContext(body);
- const hasContext=clienteIds.length>0||observacao!==null;
- if((hasContext&&!cfg.contratacaoContexto)||(clienteIds.length>1&&!cfg.contratacaoClientesMultiplos))fail('CONTEXTO_CONTRATACAO_INDISPONIVEL',409);
- if(cfg.contratacaoContexto){
-  if(!clienteIds.length)fail('CLIENTE_OBRIGATORIO');
-  if(observacao===null)fail('MOTIVO_CONTRATACAO_OBRIGATORIO');
- }
- return transaction(cfg,actor,token,true,async(db,user)=>{
+async function assertCreationAccess(db,actor,user,v){
+ if(!user.operational)fail('PERMISSAO_NEGADA',403);
  if(!user.admin&&!user.coordinator&&v.gestorId!==identifier(actor))fail('GESTOR_RESPONSAVEL_FIXO',403);
- const motivo=retroactiveReason(user,v.dataServico,body.motivo);
  if(!(await db.query(`SELECT f.DepositoId FROM Cadastro.Deposito f WITH(HOLDLOCK) WHERE f.DepositoId=${v.depositoId} AND f.Ativo=1 AND ${scope(actor,user,'f')}`)).length)fail('DEPOSITO_NAO_AUTORIZADA',403);
  if(!(await db.query(`SELECT u.UsuarioId FROM Seguranca.Usuario u WITH(HOLDLOCK) WHERE u.UsuarioId=${v.gestorId} AND u.Ativo=1 AND ${responsibleScope(v.depositoId)}`)).length)fail('GESTOR_RESPONSAVEL_INDISPONIVEL',403);
- if(!(await db.query(`SELECT p.PrestadorId FROM Cadastro.Prestador p WITH(HOLDLOCK) JOIN Cadastro.PrestadorDeposito pf ON pf.PrestadorId=p.PrestadorId AND pf.DepositoId=${v.depositoId} AND pf.RevogadoEmUtc IS NULL WHERE p.PrestadorId=${v.prestadorId} AND p.Ativo=1`)).length)fail('PRESTADOR_SEM_VINCULO_ATIVO',409);
+}
+async function assertActiveType(db,v){
  if(!(await db.query(`SELECT TipoServicoId FROM Cadastro.TipoServico WITH(HOLDLOCK) WHERE TipoServicoId=${v.tipoServicoId} AND Ativo=1`)).length)fail('TIPO_INATIVO',409);
- let clientes=[];
- if(clienteIds.length){
-  clientes=await db.query(`SELECT c.ClienteId,c.Nome FROM Cadastro.ClienteDeposito cd JOIN Cadastro.Cliente c ON c.ClienteId=cd.ClienteId
-   WHERE cd.DepositoId=${v.depositoId} AND cd.ClienteId IN (${clienteIds.join(',')}) AND cd.Ativo=1 ORDER BY c.Nome,c.ClienteId`);
-  if(clientes.length!==clienteIds.length)fail('CLIENTE_SEM_VINCULO_ATIVO',409);
- }
+}
+async function insertContract(db,actor,v,observacao,motivo,blocoId){
  // transaction() holds the PC04 application lock through commit; canceled rows retain their number.
- const inserted=(await db.query(`INSERT Operacao.Contratacao(Numero,DepositoId,PrestadorId,TipoServicoId,GestorResponsavelId,DataServico,InicioPrevisto,FimPrevisto,Valor,CriadoPor) OUTPUT inserted.ContratacaoId SELECT COALESCE(MAX(Numero),0)+1,${v.depositoId},${v.prestadorId},${v.tipoServicoId},${v.gestorId},'${v.dataServico}','${v.inicioPrevisto}:00','${v.fimPrevisto}:00',${v.valor},${identifier(actor)} FROM (SELECT Numero FROM Operacao.Contratacao WITH(UPDLOCK,HOLDLOCK) WHERE DepositoId=${v.depositoId} UNION ALL SELECT Numero FROM Operacao.ContratacaoNumeroExcluido WHERE DepositoId=${v.depositoId} UNION ALL SELECT Numero FROM Operacao.ContratacaoNumeroTransferido WHERE DepositoId=${v.depositoId}) numeros`))[0];
+ const inserted=(await db.query(`INSERT Operacao.Contratacao(Numero,DepositoId,PrestadorId,TipoServicoId,GestorResponsavelId,DataServico,InicioPrevisto,FimPrevisto,Valor,CriadoPor) OUTPUT inserted.ContratacaoId,inserted.Numero SELECT COALESCE(MAX(Numero),0)+1,${v.depositoId},${v.prestadorId},${v.tipoServicoId},${v.gestorId},'${v.dataServico}','${v.inicioPrevisto}:00','${v.fimPrevisto}:00',${v.valor},${identifier(actor)} FROM (SELECT Numero FROM Operacao.Contratacao WITH(UPDLOCK,HOLDLOCK) WHERE DepositoId=${v.depositoId} UNION ALL SELECT Numero FROM Operacao.ContratacaoNumeroExcluido WHERE DepositoId=${v.depositoId} UNION ALL SELECT Numero FROM Operacao.ContratacaoNumeroTransferido WHERE DepositoId=${v.depositoId}) numeros`))[0];
  if(!inserted)throw Error('Contratação não persistida');
- const contractId=identifier(inserted.ContratacaoId);
- const legacyId=cfg.contratacaoClientesMultiplos?null:clienteIds[0];
- if(observacao||legacyId)await db.query(`INSERT Operacao.ContratacaoContexto(ContratacaoId,ClienteId,Observacao)
-  VALUES(${contractId},${legacyId??'NULL'},${observacao?s(observacao,800):'NULL'})`);
- if(cfg.contratacaoClientesMultiplos&&clientes.length)await db.query(`INSERT Operacao.ContratacaoCliente(ContratacaoId,ClienteId)
-  SELECT ${contractId},ClienteId FROM Cadastro.ClienteDeposito WHERE DepositoId=${v.depositoId} AND ClienteId IN (${clienteIds.join(',')}) AND Ativo=1`);
- await event(db,actor,inserted.ContratacaoId,'CRIAR',{dados:v,...(motivo?{motivo}:{})});
+ if(observacao)await db.query(`INSERT Operacao.ContratacaoContexto(ContratacaoId,Observacao)
+  VALUES(${identifier(inserted.ContratacaoId)},${s(observacao,800)})`);
+ await event(db,actor,inserted.ContratacaoId,'CRIAR',{dados:v,...(motivo?{motivo}:{}),...(blocoId?{blocoId}:{})});
+ return inserted;
+}
+export async function create(cfg,actor,token,body){
+ // Accept the former client fields from tabs that were opened before the form changed.
+ keys(body,[...creationFields,'prestadorId','clienteId','clienteIds']);
+ const v={...creationInput(body),prestadorId:identifier(body.prestadorId)},observacao=creationObservation(cfg,body);
+ return transaction(cfg,actor,token,true,async(db,user)=>{
+ const motivo=retroactiveReason(user,v.dataServico,body.motivo);
+ await assertCreationAccess(db,actor,user,v);
+ if(!(await db.query(`SELECT p.PrestadorId FROM Cadastro.Prestador p WITH(HOLDLOCK) JOIN Cadastro.PrestadorDeposito pf ON pf.PrestadorId=p.PrestadorId AND pf.DepositoId=${v.depositoId} AND pf.RevogadoEmUtc IS NULL WHERE p.PrestadorId=${v.prestadorId} AND p.Ativo=1`)).length)fail('PRESTADOR_SEM_VINCULO_ATIVO',409);
+ await assertActiveType(db,v);
+ const inserted=await insertContract(db,actor,v,observacao,motivo);
  const row=await record(db,actor,user,inserted.ContratacaoId,true);
- return hasContext?{...row,ClienteId:clientes[0]?String(clientes[0].ClienteId):null,Cliente:clientes[0]?.Nome??null,Observacao:observacao,
-  ...(cfg.contratacaoClientesMultiplos?{Clientes:clientes}:{})}:row;
+ return observacao?{...row,Observacao:observacao}:row;
 });}
+
+function batchInput(cfg,body,confirm=false){
+ keys(body,[...creationFields,'prestadorIds',...(confirm?['blocoId','confirmacao']:[])]);
+ if(!Array.isArray(body.prestadorIds)||!body.prestadorIds.length||body.prestadorIds.length>batchLimit)fail('QUANTIDADE_PRESTADORES_INVALIDA');
+ const prestadorIds=body.prestadorIds.map(identifier).sort();
+ if(new Set(prestadorIds).size!==prestadorIds.length)fail('PRESTADORES_REPETIDOS');
+ return {v:creationInput(body),prestadorIds,observacao:creationObservation(cfg,body)};
+}
+async function inspectBatch(db,actor,user,{v,prestadorIds}){
+ const ids=prestadorIds.join(',');
+ const providers=await db.query(`SELECT p.PrestadorId,p.Nome FROM Cadastro.Prestador p WITH(HOLDLOCK)
+  WHERE p.PrestadorId IN(${ids}) AND p.Ativo=1 AND EXISTS(SELECT 1 FROM Cadastro.PrestadorDeposito pf WITH(HOLDLOCK)
+    WHERE pf.PrestadorId=p.PrestadorId AND pf.DepositoId=${v.depositoId} AND pf.RevogadoEmUtc IS NULL)
+  ORDER BY p.Nome,p.PrestadorId`);
+ const valid=new Set(providers.map(row=>String(row.PrestadorId)));
+ const unavailable=prestadorIds.filter(id=>!valid.has(id));
+ if(unavailable.length)throw Object.assign(new PlanningError('PRESTADORES_INDISPONIVEIS',409),{prestadorIds:unavailable});
+ const overlaps=await db.query(`SELECT c.PrestadorId,c.ContratacaoId,
+   CONVERT(varchar(16),c.InicioPrevisto,126) InicioPrevisto,CONVERT(varchar(16),c.FimPrevisto,126) FimPrevisto
+  FROM Operacao.Contratacao c WHERE c.PrestadorId IN(${ids}) AND c.Status<>'CANCELADA' AND ${scope(actor,user)}
+   AND c.DataServico>=DATEADD(day,-1,CONVERT(date,'${v.dataServico}')) AND c.DataServico<='${v.fimPrevisto.slice(0,10)}'
+   AND c.InicioPrevisto<'${v.fimPrevisto}:00' AND c.FimPrevisto>'${v.inicioPrevisto}:00'
+  ORDER BY c.ContratacaoId`);
+ const overlapping=new Set(overlaps.map(row=>String(row.PrestadorId)));
+ const cents=BigInt(v.valor.replace('.',''))*BigInt(providers.length);
+ return {
+  prestadores:providers.map(row=>({id:String(row.PrestadorId),nome:row.Nome,sobreposicao:overlapping.has(String(row.PrestadorId))})),
+  valor:v.valor,total:String(cents/100n)+'.'+String(cents%100n).padStart(2,'0'),
+  confirmacao:createHash('sha256').update(json({v,prestadorIds,overlaps:[...overlaps]})).digest('hex')
+ };
+}
+export async function previewBatch(cfg,actor,body){
+ const input=batchInput(cfg,body);
+ return transaction(cfg,actor,null,false,async(db,user)=>{
+  await assertCreationAccess(db,actor,user,input.v);
+  retroactiveReason(user,input.v.dataServico,body.motivo);
+  await assertActiveType(db,input.v);
+  return inspectBatch(db,actor,user,input);
+ });
+}
+export async function createBatch(cfg,actor,token,body){
+ const input=batchInput(cfg,body,true),{v,observacao}=input;
+ const {blocoId,confirmacao}=body;
+ if(typeof blocoId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(blocoId)
+   ||typeof confirmacao!=='string'||!/^[a-f0-9]{64}$/.test(confirmacao))fail('CONFIRMACAO_BLOCO_INVALIDA');
+ const request={...input,motivo:typeof body.motivo==='string'?body.motivo.trim():null};
+ return transaction(cfg,actor,token,true,async(db,user)=>{
+  await assertCreationAccess(db,actor,user,v);
+  // The existing audit log records the result in the same transaction as the contracts.
+  const [previous]=await db.query(`SELECT TOP(1) DetalhesJson FROM Seguranca.Auditoria
+   WHERE Entidade=N'ContratacaoBloco' AND EntidadeId=${identifier(actor)} AND Acao=N'PC04_BLOCO_CRIAR'
+   AND JSON_VALUE(DetalhesJson,'$.blocoId')=${s(blocoId,36)} ORDER BY AuditoriaId DESC`);
+  if(previous){
+   const saved=JSON.parse(previous.DetalhesJson);
+   if(json(saved.request)!==json(request))fail('CONFIRMACAO_BLOCO_INVALIDA',409);
+   return saved.resultado;
+  }
+  const motivo=retroactiveReason(user,v.dataServico,body.motivo);
+  await assertActiveType(db,v);
+  const previa=await inspectBatch(db,actor,user,input);
+  if(previa.confirmacao!==confirmacao)throw Object.assign(new PlanningError('PREVIA_BLOCO_ALTERADA',409),{previa});
+  const registros=[];
+  for(const prestador of previa.prestadores){
+   const row=await insertContract(db,actor,{...v,prestadorId:identifier(prestador.id)},observacao,motivo,blocoId);
+   registros.push({ContratacaoId:String(row.ContratacaoId),Numero:String(row.Numero),Prestador:prestador.nome});
+  }
+  const resultado={registros,valor:previa.valor,total:previa.total};
+  await db.query(`INSERT Seguranca.Auditoria(Entidade,EntidadeId,Acao,AtorUsuarioId,DetalhesJson)
+   VALUES(N'ContratacaoBloco',${identifier(actor)},N'PC04_BLOCO_CRIAR',${identifier(actor)},${auditDetails(actor,{blocoId,request,resultado})})`);
+  return resultado;
+ });
+}
 export async function change(cfg,actor,token,id,action,body){
  identifier(id);const fields={previstos:['inicioPrevisto','fimPrevisto','motivo'],horarios:['entradaReal','saidaReal','motivo'],conferir:[],revisar:['valor','motivo'],cancelar:['motivo']};
  if(!Object.hasOwn(fields,action))fail('ACAO_INVALIDA');keys(body,['versao',...fields[action]]);version(body.versao);

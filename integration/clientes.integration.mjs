@@ -125,61 +125,40 @@ test('clientes: cadastro e vínculos independentes através da API e do SQL', {
     const contract = {depositoId:a,gestorId:String(actor.UsuarioId),prestadorId:String(provider.PrestadorId),tipoServicoId:String(type.TipoServicoId),inicioPrevisto:`${day}T08:00`,fimPrevisto:`${day}T17:00`,valor:'125.00'};
     const createContract = value => call(contractUrl, {cookie:manager,body:{...contract,...value}});
     const observation = '  Reforço na expedição\nSolicitação do cliente.  ';
-    for (const [input, code] of [
-      [{observacao:observation}, 'CLIENTE_OBRIGATORIO'],
-      [{clienteIds:[],observacao:observation}, 'CLIENTE_OBRIGATORIO'],
-      [{clienteId:id}, 'MOTIVO_CONTRATACAO_OBRIGATORIO'],
-      [{clienteId:id,observacao:''}, 'MOTIVO_CONTRATACAO_OBRIGATORIO'],
-      [{clienteId:id,observacao:'  \n  '}, 'MOTIVO_CONTRATACAO_OBRIGATORIO'],
-    ]) {
-      const rejected = await createContract(input);
+    for (const observacao of ['x'.repeat(801), 1]) {
+      const rejected = await createContract({observacao});
       assert.equal(rejected.status, 400, JSON.stringify(rejected.json));
-      assert.equal(rejected.json.erro, code);
+      assert.equal(rejected.json.erro, 'OBSERVACAO_INVALIDA');
     }
     assert.equal(Number((await db.query('SELECT COUNT(*) N FROM Operacao.Contratacao'))[0].N), 0);
-    const saved = await createContract({clienteId:id,observacao:observation});
-    assert.equal(saved.status, 201, JSON.stringify(saved.json));
-    assert.equal(String(saved.json.resultado.ClienteId), id);
-    const contractId = saved.json.resultado.ContratacaoId;
-    const getContract = async () => (await call(`${contractUrl}/${contractId}`, {cookie:manager})).json.registro;
     const catalog = (await call('/api/pc04/catalogo', {cookie:manager})).json;
-    assert.deepEqual(catalog.clientes.map(row => [String(row.ClienteId),String(row.DepositoId)]), [[id,a]]);
-    assert.equal((await getContract()).Cliente, 'Horizonte Sul');
-    assert.equal((await getContract()).Observacao, observation.trim());
-    assert.equal((await createContract({clienteId:otherClient,observacao:observation})).json.erro, 'CLIENTE_SEM_VINCULO_ATIVO');
+    assert.equal(catalog.contratacaoContexto, true);
+    assert.equal(Object.hasOwn(catalog, 'clientes'), false);
     assert.equal((await link(a,false)).status, 200);
-    assert.equal((await createContract({clienteId:id,observacao:observation})).json.erro, 'CLIENTE_SEM_VINCULO_ATIVO');
-    assert.equal((await getContract()).Cliente, 'Horizonte Sul');
-    assert.equal((await createContract({clienteId:id,observacao:'x'.repeat(801)})).json.erro, 'OBSERVACAO_INVALIDA');
-    assert.equal(Number((await db.query('SELECT COUNT(*) N FROM Operacao.Contratacao'))[0].N), 1);
-    const nextDay = new Date(`${day}T12:00:00Z`);nextDay.setUTCDate(nextDay.getUTCDate()+1);
-    const next = nextDay.toISOString().slice(0,10);
-    cfg.contratacaoContexto = false;
-    const withoutContext = await createContract({inicioPrevisto:`${next}T08:00`,fimPrevisto:`${next}T17:00`});
-    cfg.contratacaoContexto = true;
-    assert.equal(withoutContext.status, 201, JSON.stringify(withoutContext.json));
-    const legacyDetails = (await call(`${contractUrl}/${withoutContext.json.resultado.ContratacaoId}`, {cookie:manager})).json.registro;
-    assert.equal(legacyDetails.Cliente ?? null, null);
-    assert.equal(legacyDetails.Observacao ?? null, null);
+    for (const input of [{}, {observacao:'  \n  ',clienteId:otherClient}]) {
+      const saved = await createContract(input);
+      assert.equal(saved.status, 201, JSON.stringify(saved.json));
+      assert.equal(saved.json.resultado.Observacao, undefined);
+    }
+    assert.equal((await db.query('SELECT ContratacaoId FROM Operacao.ContratacaoContexto')).length, 0);
 
-    cfg.contratacaoClientesMultiplos = true;
-    const second = (await post({nome:'Cliente adicional de A'})).json.id;
-    assert.equal((await call(`${depot(a)}/${second}`, {method:'PUT',cookie:admin,body:{ativo:true}})).status, 200);
-    assert.equal((await link(a,true)).status, 200);
-    nextDay.setUTCDate(nextDay.getUTCDate()+1);
-    const multiDay=nextDay.toISOString().slice(0,10);
-    const multiPeriod={inicioPrevisto:`${multiDay}T08:00`,fimPrevisto:`${multiDay}T17:00`};
-    const mixed = await createContract({...multiPeriod,clienteIds:[id,otherClient],observacao:observation});
-    const multiple = await createContract({...multiPeriod,clienteIds:[id,Number(id),second],observacao:observation});
-    assert.equal(multiple.status, 201, JSON.stringify(multiple.json));
-    assert.equal(mixed.status, 409, JSON.stringify(mixed.json));
-    assert.equal(mixed.json.erro, 'CLIENTE_SEM_VINCULO_ATIVO');
-    const multiId=multiple.json.resultado.ContratacaoId;
-    const getIds = row => row.Clientes.map(client=>String(client.ClienteId)).sort();
-    assert.deepEqual(getIds(multiple.json.resultado), [id,second].sort());
-    const selected = (await call(`${contractUrl}/${multiId}`, {cookie:manager})).json.registro;
-    assert.deepEqual(getIds(selected), [id,second].sort());
-    assert.deepEqual(getIds(await getContract()), [id]);
+    const saved = await createContract({observacao:observation,clienteIds:[id,otherClient]});
+    assert.equal(saved.status, 201, JSON.stringify(saved.json));
+    assert.equal(saved.json.resultado.Observacao, observation.trim());
+    const contractId = saved.json.resultado.ContratacaoId;
+    const [context] = await db.query(`SELECT ClienteId,Observacao FROM Operacao.ContratacaoContexto WHERE ContratacaoId=${contractId}`);
+    assert.deepEqual(context, {ClienteId:null,Observacao:observation.trim()});
+    assert.equal((await db.query('SELECT ContratacaoId FROM Operacao.ContratacaoCliente')).length, 0);
+
+    await db.query(`INSERT Operacao.ContratacaoCliente(ContratacaoId,ClienteId) VALUES(${contractId},${id})`);
+    const detail = (await call(`${contractUrl}/${contractId}`, {cookie:manager})).json.registro;
+    assert.equal(detail.Observacao, observation.trim());
+    for (const key of ['Cliente','ClienteId','Clientes']) {
+      assert.equal(Object.hasOwn(detail,key), false, key);
+      assert.equal(Object.hasOwn(saved.json.resultado,key), false, key);
+    }
+    const [legacyLink] = await db.query(`SELECT ClienteId FROM Operacao.ContratacaoCliente WHERE ContratacaoId=${contractId}`);
+    assert.equal(String(legacyLink.ClienteId), id);
   } finally {
     try {
       if (app) await new Promise(resolve => app.close(resolve));

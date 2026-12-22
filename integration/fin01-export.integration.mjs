@@ -12,7 +12,7 @@ import fs from 'node:fs';
 test('FIN01 export: Excel/PDF completos, filtros e escopos HTTP/SQL',{skip:process.env.FIN01_EXPORT_SQL_TESTS!=='YES',timeout:300000},async()=>{
  const sqlServer='localhost\\SQLEXPRESS',database='JETTA_CONTROL_B3_TEST_'+crypto.randomBytes(6).toString('hex');
  let now='2026-10-31T01:30:00Z';
- const cfg={server:sqlServer,database,host:'127.0.0.1',port:0,driver:'ODBC Driver 18 for SQL Server',trust:true,token:'chave-de-teste-com-quarenta-caracteres-nao-hex',mfaRequired:false,pc01:true,pc02:true,pc03:true,pc04:true,pc08:true,pc10:true,fin01:true,contratacaoContexto:true,contratacaoClientesMultiplos:true,exportNow:()=>new Date('2026-11-09T12:00:00Z')};
+ const cfg={server:sqlServer,database,host:'127.0.0.1',port:0,driver:'ODBC Driver 18 for SQL Server',trust:true,token:'chave-de-teste-com-quarenta-caracteres-nao-hex',mfaRequired:false,pc01:true,pc02:true,pc03:true,pc04:true,pc08:true,pc10:true,fin01:true,contratacaoContexto:true,exportNow:()=>new Date('2026-11-09T12:00:00Z')};
  const master=await connectPilot('master',sqlServer);let db,server;
  try{
   await master.query(`CREATE DATABASE [${database}]`);db=await connectPilot(database,sqlServer);await installSchema(db,crypto.randomBytes(32).toString('hex'),{test:true});await seedCatalog(db);
@@ -50,12 +50,9 @@ test('FIN01 export: Excel/PDF completos, filtros e escopos HTTP/SQL',{skip:proce
   const adminFile=(await get('xlsx',admin,'depositoId=1')).buffer;assert.equal(count(adminFile),105);assert.match(sheet(adminFile),/Quantidade: 105/);assert.ok(!sheet(adminFile).includes('<f>'));assert.ok(sheet(adminFile).includes('&lt;b&gt;Texto&lt;/b&gt;'));assert.ok(sheet(adminFile).includes('1286.25'));
   const exported=sheet(adminFile);
   assert.match(exported,/<c r="D5"[^>]*>[^<]*<is><t[^>]*>Centro de custo<\/t>/);
-  assert.match(exported,/<c r="E5"[^>]*>[^<]*<is><t[^>]*>Clientes<\/t>/);
+  assert.match(exported,/<c r="E5"[^>]*>[^<]*<is><t[^>]*>Atividade<\/t>/);
   assert.match(exported,/<c r="D6"[^>]*><is><t[^>]*>CC-019<\/t>/);
-  assert.match(exported,/<c r="E6"[^>]*><is><t[^>]*>Ágora &amp; Filhos<\/t>/);
-  for(const row of [7,110])assert.match(exported,new RegExp('<c r="E'+row+'"[^>]*><is><t[^>]*>Ágora &amp; Filhos, Mercado Sul</t>'));
-  assert.match(exported,/<c r="E8"[^>]*><is><t[^>]*>—<\/t>/);
-  assert.ok(!exported.includes('Cliente sem seleção'));
+  assert.doesNotMatch(exported,/Clientes|Ágora|Mercado Sul|Cliente sem seleção/);
   assert.equal(count((await get('xlsx',admin)).buffer),107);assert.equal(count((await get('xlsx',actors.financeiro.cookie)).buffer),107);
   for(const actor of [actors.gestorA,actors.gestorB])for(const format of ['xlsx','pdf'])await get(format,actor.cookie,'',403);
   for(const [state,expected] of [['AGUARDANDO_PAGAMENTO',105],['RECIBO_GERADO',1],['PAGO',1]])assert.equal(count((await get('xlsx',admin,'situacao='+state)).buffer),expected);
@@ -71,9 +68,8 @@ test('FIN01 export: Excel/PDF completos, filtros e escopos HTTP/SQL',{skip:proce
     const page=await document.getPage(number),contents=await page.getTextContent();
     pages.push(contents.items.map(item=>item.str).join(' ').replace(/\s+/g,' '));
    }
-   for(const expected of ['Centro de custo','Clientes','CC-019','Ágora & Filhos','Mercado Sul'])assert.ok(pages[0].includes(expected),expected);
-   assert.ok(pages.at(-1).includes('Mercado Sul'),'o PDF exporta clientes após a primeira página da fila');
-   assert.ok(!pages.join(' ').includes('Cliente sem seleção'));
+   for(const expected of ['Centro de custo','Atividade','CC-019'])assert.ok(pages[0].includes(expected),expected);
+   assert.doesNotMatch(pages.join(' '),/Clientes|Ágora|Mercado Sul|Cliente sem seleção/);
   }finally{await parsed.destroy();}
   const emptyPdf=await get('pdf',admin,'numero=99999');assert.equal(emptyPdf.buffer.subarray(0,5).toString(),'%PDF-');
   fs.mkdirSync('artifacts/fin01-export',{recursive:true});fs.writeFileSync('artifacts/fin01-export/financeiro.xlsx',adminFile);fs.writeFileSync('artifacts/fin01-export/financeiro.pdf',pdf.buffer);fs.writeFileSync('artifacts/fin01-export/vazio.pdf',emptyPdf.buffer);
