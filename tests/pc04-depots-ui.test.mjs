@@ -19,7 +19,7 @@ test('Contratações: seleção múltipla, paginação, exportação e todos em 
    const selected=(url.searchParams.get('situacao')||'ABERTA,LIBERADA').split(',');
    const registros=ids.map(id=>({ContratacaoId:Number(id),Numero:id,Prestador:'Pessoa '+id,Deposito:'Depósito '+id,
     Status:statuses[id-1],Valor:'100.00',DataServico:'2026-12-29',InicioPrevisto:'2026-12-29T08:00',FimPrevisto:'2026-12-29T17:00',
-    EntradaReal:'2026-12-29T08:15',SaidaReal:'2026-12-29T17:15',EntradaOrigem:'TOKEN',SaidaOrigem:'MANUAL',PontoForaHorario:1
+    EntradaReal:'2026-12-29T08:35',SaidaReal:'2026-12-29T17:15',EntradaOrigem:'TOKEN',SaidaOrigem:id==='1'?'TOKEN':'MANUAL',PontoForaHorario:1
    })).filter(row=>selected.includes(row.Status));
    body={registros,proximaPagina:url.searchParams.has('antes')?null:'1'};
   }
@@ -63,10 +63,21 @@ test('Contratações: seleção múltipla, paginação, exportação e todos em 
   await page.getByText('Pessoa 2',{exact:true}).waitFor();
   assert.equal(new URLSearchParams(requests.at(-1)).has('situacao'),false);
  }
- for(const width of [320,390,768,1024,1280,1440]){
+ for(const width of [320,390,768,1024,1056,1280,1440,1920]){
   await page.setViewportSize({width,height:900});
   const overflow=await page.locator('.pc04-table').evaluate(table=>table.scrollWidth-table.clientWidth);
   assert.ok(overflow<=1,`Tabela deve caber sem rolagem lateral em ${width}px, excesso de ${overflow}px`);
+  const alignment=await page.locator('.pc04-table [data-column=horario] .pc04-point-alert').evaluateAll(alerts=>alerts.map(alert=>{
+   const date=alert.parentElement;
+   const range=document.createRange();range.selectNodeContents(date.firstChild);
+   const dateBounds=range.getBoundingClientRect(),alertBounds=alert.getBoundingClientRect();
+   const cellBounds=date.parentElement.getBoundingClientRect();
+   const intervalBounds=date.nextElementSibling.getBoundingClientRect();
+   return alertBounds.left>=dateBounds.right&&alertBounds.right<=cellBounds.right&&
+    Math.abs(alertBounds.top+alertBounds.height/2-dateBounds.top-dateBounds.height/2)<=2&&
+    intervalBounds.top>=alertBounds.bottom;
+  }));
+  assert.deepEqual(alignment,[true,true],`Avisos devem ficar ao lado das datas em ${width}px`);
  }
  assert.deepEqual(errors,[]);
 });

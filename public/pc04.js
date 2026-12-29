@@ -903,16 +903,18 @@
    cell('total-prestador',String(r.TotalContratacoesPrestador??'—'));
    cell('problemas-ponto',String(r.TotalContratacoesComProblemaPonto??'—'));
    cell('servico',...listSchedule(r.DataServico,r.InicioPrevisto,r.FimPrevisto));
-   const worked=cell('horario',...listRecordedSchedule(r,'TOKEN'));
-   if(Number(r.PontoForaHorario)===1){
+   const [workedDate,...workedTimes]=listRecordedSchedule(r,'TOKEN');
+   if(typeof workedDate!=='string'&&Number(r.PontoForaHorario)===1){
     const alert=make('span');
     alert.className='pc04-point-alert';
     alert.setAttribute('role','img');
     alert.title='Batida com diferença superior a 30 minutos';
     alert.setAttribute('aria-label',alert.title);
     alert.append(icon('warning'));
-    worked.querySelector('small')?.append(' ',alert);
+    workedDate.className='pc04-work-date';
+    workedDate.append(alert);
    }
+   cell('horario',workedDate,...workedTimes);
    cell('horario-manual',...listRecordedSchedule(r,'MANUAL'));
    cell('valor','R$ '+displayMoney(r.Valor));
    const observation=cell('observacoes',observationCell(r));

@@ -63,7 +63,8 @@
 #pc04Page #pc04Panel .pc04-contracts-table th[data-column=prestador]{width:17%}
 #pc04Page #pc04Panel .pc04-contracts-table th[data-column=total-prestador]{width:max(80px,7cqi);padding-inline:5px}
 #pc04Page #pc04Panel .pc04-contracts-table th[data-column=problemas-ponto]{width:7%}
-#pc04Page #pc04Panel .pc04-contracts-table th:is([data-column=servico],[data-column=horario],[data-column=horario-manual]){width:8%}
+#pc04Page #pc04Panel .pc04-contracts-table th:is([data-column=servico],[data-column=horario-manual]){width:8%}
+#pc04Page #pc04Panel .pc04-contracts-table th[data-column=horario]{width:max(94px,8cqi)}
 #pc04Page #pc04Panel .pc04-contracts-table th[data-column=valor]{width:9%}
 #pc04Page #pc04Panel .pc04-contracts-table th[data-column=situacao]{width:10%}
 #pc04Page #pc04Panel .pc04-contracts-table th[data-column=acoes]{width:10%}
@@ -88,7 +89,8 @@
 #pc04Page #pc04Panel .pc04-contracts-table tr:has(.pc04-observation-form:not([hidden])) td{vertical-align:top}
 #pc04Page #pc04Panel .pc04-row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
 #pc04Page #pc04Panel .pc04-contracts-table td[data-column=acoes] button{max-width:100%;padding:5px;white-space:normal;overflow-wrap:anywhere}
-#pc04Page #pc04Panel .pc04-point-alert{display:inline-flex;color:#b42318;vertical-align:middle;margin-inline-start:3px}
+#pc04Page #pc04Panel .pc04-work-date{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+#pc04Page #pc04Panel .pc04-point-alert{display:inline-flex;flex:none;color:#b42318}
 #pc04Page #pc04Panel .pc04-point-alert svg{width:15px;height:15px}
 #pc04Page #pc04Panel button.pc04-observation-edit{display:block;width:100%;min-height:36px;padding:6px 4px;background:transparent;text-align:left;font-size:12px;font-weight:400;white-space:pre-wrap;overflow-wrap:anywhere}
 #pc04Page #pc04Panel button.pc04-observation-edit[data-empty=true]{color:#506780}
