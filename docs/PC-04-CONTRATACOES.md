@@ -73,3 +73,11 @@ A migração 57 torna a saída opcional na tabela de solicitações de horários
 - `node --test integration/pc04.integration.mjs integration/pc05.integration.mjs` com opt-in em SQL Server local descartável. Seis testes passaram. A prova cobre a migração com solicitação pendente anterior, aprovação da entrada do gestor, lançamento direto pelo administrador, recusa ao financeiro, batida de saída pelo prestador e liberação somente após a saída.
 - `node --test tests/pc04-hours-ui.test.mjs tests/pc04.test.mjs tests/pc05-fixed-code.test.mjs tests/pc05.test.mjs tests/chapa-production.test.mjs pilot-local/unit.test.mjs` passou os 139 testes. A prova de interface cobre a saída em branco, o bloqueio quando só a data da saída foi preenchida e o lançamento de entrada e saída no mesmo formulário.
 - A suíte antiga `integration/manual-hours.integration.mjs` falhou antes de exercitar o fluxo, na preparação de uma contratação com data retroativa sem motivo. O cenário novo foi provado nas suítes integradas acima. Revisão independente sem achados materiais. Migração operacional e publicação pendentes.
+
+## Pré-liberação com ponto faltante
+
+Uma contratação pré-liberada pode ser confirmada para pagamento com entrada ou saída faltando. A confirmação continua sujeita às permissões, ao prazo de liberação e à aprovação de solicitações de horário pendentes. Enquanto a contratação estiver só pré-liberada, o Financeiro vê a previsão.
+
+Após a confirmação, **Ponto pendente** identifica as contratações que ainda precisam de batidas. O tablet mantém a janela normal de apontamento. Horários faltantes também podem ser completados em **Horários reais manuais**, inclusive após o pagamento. O valor liberado, o recibo e as batidas já registradas ficam preservados.
+
+O fluxo no piloto usa a migração 59, incluída nas instalações novas. Para atualizar uma instalação local existente, o comando é `node scripts/upgrade-contract-release-with-open-time.mjs`, com o piloto encerrado e a migração 58 concluída.

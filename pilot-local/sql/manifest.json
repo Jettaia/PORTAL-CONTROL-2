@@ -1,5 +1,5 @@
 {
-  "version": "1.37.0-contract-pre-release",
+  "version": "1.38.0-contract-release-with-open-time",
   "purpose": "PILOTO_LOCAL_FINANCEIRO_CONTRATACOES",
   "files": [
     {
@@ -311,6 +311,11 @@
       "file": "58-contract-pre-release.sql",
       "source": "pilot-local/contract-pre-release.sql",
       "sha256": "aa576643599f9184537aec871e45cbd4c9102383d3ddde1be64f63236b5d6a5a"
+    },
+    {
+      "file": "59-contract-release-with-open-time.sql",
+      "source": "pilot-local/contract-release-with-open-time.sql",
+      "sha256": "7c439ec0d047d30af7c76e298eabc715190e366be617d1e0403eb156aa602f4e"
     }
   ]
 }

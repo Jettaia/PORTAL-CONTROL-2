@@ -74,21 +74,21 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  assert.equal(await page.getByText('Consulte os serviços e acompanhe cada contratação.',{exact:true}).count(),0);
  assert.equal(await page.getByText('Serviços contratados, do agendamento à liberação.',{exact:true}).count(),0);
  const table=page.getByRole('region',{name:'Lista de contratações'});
- assert.deepEqual(await table.locator('th[data-column]').allTextContents(),['Contratação / prestador','Total de contratações','Problemas no ponto','Serviço','Horário trabalhado','Horário Manual','Valor (R$)','Observações','Situação','Ações']);
+ assert.deepEqual(await table.locator('th[data-column]').allTextContents(),['Prestador','Total de contratações','Problemas no ponto','Previsto','Trabalhado','Manual','Valor','Observações','Situação','Ações']);
  const firstContract=table.locator('tr[data-contract="1"]');
  assert.equal(await firstContract.locator('[data-column=total-prestador]').innerText(),'4');
  const schedule=(id,column)=>table.locator(`tr[data-contract="${id}"] td[data-column="${column}"]`);
  assert.equal(await schedule(1,'problemas-ponto').innerText(),'2');
  assert.equal(await schedule(2,'problemas-ponto').innerText(),'0');
  const observations=firstContract.locator('[data-column=observacoes]');
- assert.deepEqual(await firstContract.locator('[data-column=servico] > *').allTextContents(),['03/12/2026','22:00 – 06:00']);
+ assert.deepEqual(await firstContract.locator('[data-column=servico] > :not(.pc04-cell-label)').allTextContents(),['03/12/2026','22:00 – 06:00']);
  assert.equal(await table.getByText(longMotive,{exact:true}).count(),0);
- assert.deepEqual(await schedule(1,'horario').locator(':scope > *').allTextContents(),['03/12/2026','22:15 – —']);
- assert.deepEqual(await schedule(1,'horario-manual').locator(':scope > *').allTextContents(),['04/12/2026','— – 06:05']);
- assert.deepEqual(await schedule(2,'horario').locator(':scope > *').allTextContents(),['03/12/2026','22:15 – 06:05']);
+ assert.deepEqual(await schedule(1,'horario').locator(':scope > :not(.pc04-cell-label)').allTextContents(),['03/12/2026','22:15 – —']);
+ assert.deepEqual(await schedule(1,'horario-manual').locator(':scope > :not(.pc04-cell-label)').allTextContents(),['04/12/2026','— – 06:05']);
+ assert.deepEqual(await schedule(2,'horario').locator(':scope > :not(.pc04-cell-label)').allTextContents(),['03/12/2026','22:15 – 06:05']);
  assert.equal(await schedule(2,'horario-manual').innerText(),'—');
  assert.equal(await schedule(5,'horario').innerText(),'—');
- assert.deepEqual(await schedule(5,'horario-manual').locator(':scope > *').allTextContents(),['03/12/2026','22:15 – 06:05']);
+ assert.deepEqual(await schedule(5,'horario-manual').locator(':scope > :not(.pc04-cell-label)').allTextContents(),['03/12/2026','22:15 – 06:05']);
  const cancelledButton=page.getByRole('button',{name:/Canceladas/});
  assert.equal(await table.locator('tr[data-contract="6"]').count(),0);
  assert.equal(await cancelledButton.locator('b').innerText(),'1');
@@ -103,7 +103,7 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  await observations.click({position:{x:3,y:3}});
  await observationInput.waitFor();
  await observations.getByRole('button',{name:'Cancelar',exact:true}).click();
- for(const id of [4,5])assert.equal(await schedule(id,'observacoes').innerText(),'Adicionar justificativa');
+ for(const id of [4,5])assert.equal(await schedule(id,'observacoes').innerText(),'Adicionar');
  await table.locator('tr[data-contract="3"] [data-column=horario]').getByText('22:15 – —',{exact:true}).waitFor();
  assert.equal(await release.isDisabled(),true);
  const firstName=firstContract.getByText('Prestador 1',{exact:true});
@@ -155,13 +155,15 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  await page.waitForFunction(()=>document.querySelector('#pc04Message')?.textContent==='Página atualizada.');
  assert.equal(await release.isDisabled(),true);
  assert.equal(await selectAll.evaluate(input=>input.indeterminate),false);
- const situation=page.getByRole('combobox',{name:'Filtrar por Situação'});
- await situation.getByRole('option',{name:'Pronta para liberar',exact:true}).waitFor({state:'attached'});
+ const situation=page.locator('.pc04-situation-picker');
+ const ready=situation.locator('input[value=PRONTAS_PARA_LIBERAR]');
+ await situation.locator('summary').click();
  const filtered=page.waitForResponse(r=>{
   const url=new URL(r.url());
   return url.pathname==='/api/pc04/contratacoes'&&url.searchParams.get('situacao')==='PRONTAS_PARA_LIBERAR'&&url.searchParams.get('prestador')==='Prestador';
  });
- await situation.selectOption({label:'Pronta para liberar'});
+ await ready.check();
+ await situation.getByRole('button',{name:'Aplicar situações'}).click();
  await filtered;
  await checkbox(3).waitFor({state:'detached'});
  await total.getByText('R$ 1.200,90',{exact:true}).waitFor();
@@ -192,7 +194,7 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  await result.getByRole('button',{name:'Fechar'}).click();
  assert.equal(await checkbox(1).count(),0);
  assert.equal(await checkbox(9).count(),0);
- assert.equal(await situation.inputValue(),'PRONTAS_PARA_LIBERAR');
+ assert.equal(await ready.isChecked(),true);
  assert.equal(await release.isDisabled(),true);
 
  rows[0].Status='ABERTA';
@@ -217,7 +219,7 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  await page.getByText('Consulta financeira: somente contratações liberadas.').waitFor();
  assert.equal(await release.count(),0);
  assert.equal(await selectAll.count(),0);
- assert.equal(await situation.getByRole('option',{name:'Pronta para liberar',exact:true}).count(),0);
+ assert.equal(await ready.count(),0);
  assert.equal(await checkbox(2).count(),0);
 
  operational=true;manager=true;rows[0].Status='ABERTA';rows[0].PrazoMinimoCumprido=1;rows[0].Situacao='PRONTAS_PARA_LIBERAR';
@@ -229,8 +231,7 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  const readyCount=page.locator('.pc04-page-counts button').filter({hasText:'Prontas para liberar'});
  assert.equal(await readyCount.locator('b').innerText(),'1');
  await readyCount.click();
- await page.waitForFunction(()=>document.querySelector('[data-pc04-filter=situacao]')?.value==='PRONTAS_PARA_LIBERAR');
- await situation.getByRole('option',{name:'Pronta para liberar',exact:true}).waitFor({state:'attached'});
+ await page.waitForFunction(()=>document.querySelector('.pc04-situation-picker input[value=PRONTAS_PARA_LIBERAR]')?.checked);
  await page.getByRole('button',{name:'Prestador 1',exact:true}).click();
  const managerDetail=page.getByRole('dialog',{name:'Contratação #1'});
  await managerDetail.getByRole('tab',{name:'Valor',exact:true}).waitFor();

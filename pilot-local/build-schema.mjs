@@ -73,6 +73,9 @@ export function buildSchema(){
  const preReleaseFile='58-contract-pre-release.sql';
  const preRelease=fs.readFileSync(path.join(here,'contract-pre-release.sql'),'utf8').replace('/*PILOT_GUARD*/',`IF NOT (${targetGuard}) THROW 55900,N'Destino do piloto recusado',1;`);
  fs.writeFileSync(path.join(output,preReleaseFile),preRelease);files.push({file:preReleaseFile,source:'pilot-local/contract-pre-release.sql',sha256:crypto.createHash('sha256').update(preRelease).digest('hex')});
- const metadata={version:'1.37.0-contract-pre-release',purpose:'PILOTO_LOCAL_FINANCEIRO_CONTRATACOES',files};fs.writeFileSync(path.join(output,'manifest.json'),JSON.stringify(metadata,null,2)+'\n');return metadata;
+ const openTimeFile='59-contract-release-with-open-time.sql';
+ const openTime=fs.readFileSync(path.join(here,'contract-release-with-open-time.sql'),'utf8').replace('/*PILOT_GUARD*/',`IF NOT (${targetGuard}) THROW 55900,N'Destino do piloto recusado',1;`);
+ fs.writeFileSync(path.join(output,openTimeFile),openTime);files.push({file:openTimeFile,source:'pilot-local/contract-release-with-open-time.sql',sha256:crypto.createHash('sha256').update(openTime).digest('hex')});
+ const metadata={version:'1.38.0-contract-release-with-open-time',purpose:'PILOTO_LOCAL_FINANCEIRO_CONTRATACOES',files};fs.writeFileSync(path.join(output,'manifest.json'),JSON.stringify(metadata,null,2)+'\n');return metadata;
 }
 if(process.argv[1]&&path.resolve(process.argv[1])===fileURLToPath(import.meta.url))console.log(JSON.stringify({files:buildSchema().files.length}));

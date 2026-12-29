@@ -25,11 +25,11 @@ const joins=` JOIN Cadastro.Deposito d ON d.DepositoId=c.DepositoId
  LEFT JOIN Seguranca.Usuario l ON l.UsuarioId=c.ConferidoPor
  LEFT JOIN Financeiro.ContratacaoRecibo r ON r.ContratacaoId=c.ContratacaoId AND c.Status='LIBERADA'
  LEFT JOIN Financeiro.ContratacaoBaixa b ON b.ContratacaoId=c.ContratacaoId AND c.Status='LIBERADA' AND b.DesfeitoEmUtc IS NULL`;
-const columns=`c.ContratacaoId,c.Numero,c.DepositoId,c.PrestadorId,c.TipoServicoId,c.Versao,
+const columns=cfg=>`c.ContratacaoId,c.Numero,c.DepositoId,c.PrestadorId,c.TipoServicoId,c.Versao,
  d.Nome Deposito,d.CentroCusto,d.Cidade,d.Estado,p.Nome Prestador,t.Nome Tipo,g.Nome GestorResponsavel,c.ConferidoPor,l.Nome LiberadoPor,
  CONVERT(varchar(10),c.DataServico,23) DataServico,CONVERT(varchar(40),c.ValorLiberado) ValorLiberado,
  CONVERT(varchar(40),CASE WHEN ${estimate} THEN c.Valor ELSE c.ValorLiberado END) ValorExibido,
- CONVERT(varchar(27),c.LiberadoEmUtc,126) LiberadoEmUtc,${state} Situacao,r.ReciboId,CONVERT(varchar(10),r.DataEmissao,23) DataEmissao,CAST(CASE WHEN ${receiptCompatible} THEN 1 ELSE 0 END AS bit) ReciboCompativel`;
+ CONVERT(varchar(27),c.LiberadoEmUtc,126) LiberadoEmUtc,${state} Situacao,r.ReciboId,CONVERT(varchar(10),r.DataEmissao,23) DataEmissao,CAST(CASE WHEN ${receiptCompatible(cfg)} THEN 1 ELSE 0 END AS bit) ReciboCompativel`;
 function cursor(raw){
  if(typeof raw!=='string'||raw.length>200||! /^[A-Za-z0-9_-]+$/.test(raw))fail('CURSOR_INVALIDO');
  let parsed;try{parsed=JSON.parse(Buffer.from(raw,'base64url').toString('utf8'));}catch{fail('CURSOR_INVALIDO');}
@@ -54,7 +54,7 @@ function filters(q){
 // Keep the same filters when sending opaque proximaPagina as cursor.
 export async function list(cfg,actor,q={}){
  const predicates=filters(q);return financeTransaction(cfg,actor,async(db,user)=>{
-  const rows=await db.query(`SELECT TOP(101) ${columns} FROM Operacao.Contratacao c${joins} WHERE ${[eligible,scope(actor,user),...predicates].join(' AND ')} ORDER BY c.Numero,c.ContratacaoId`);
+  const rows=await db.query(`SELECT TOP(101) ${columns(cfg)} FROM Operacao.Contratacao c${joins} WHERE ${[eligible,scope(actor,user),...predicates].join(' AND ')} ORDER BY c.Numero,c.ContratacaoId`);
   const registros=rows.slice(0,100),last=registros.at(-1);
   return {registros,proximaPagina:rows.length>100?Buffer.from(JSON.stringify(['numero',String(last.Numero),String(last.ContratacaoId)])).toString('base64url'):null,podeOperar:canIssueReceipt(user),podeEmitirRecibo:canIssueReceipt(user)};
  });
@@ -66,7 +66,7 @@ export async function exportData(cfg,actor,q={},maxRows=100000){
  const predicates=filters(q);if(!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>100000)fail('LIMITE_INVALIDO');
  return financeTransaction(cfg,actor,async(db,user)=>{
   const where=[eligible,scope(actor,user),...predicates].join(' AND ');
-  const registros=await db.query(`SELECT TOP(${maxRows+1}) ${columns} FROM Operacao.Contratacao c${joins} WHERE ${where} ORDER BY c.Numero,c.ContratacaoId`);
+  const registros=await db.query(`SELECT TOP(${maxRows+1}) ${columns(cfg)} FROM Operacao.Contratacao c${joins} WHERE ${where} ORDER BY c.Numero,c.ContratacaoId`);
   if(registros.length>maxRows)fail('EXPORTACAO_MUITOS_REGISTROS',413);
   const used=Object.fromEntries(Object.entries(q).filter(([,value])=>value));
   // Names are selected only through the authorized financial view; foreign IDs reveal no labels.
@@ -82,7 +82,7 @@ export async function exportData(cfg,actor,q={},maxRows=100000){
 }
 // GET /api/financeiro/contratacoes/:ContratacaoId: same eligibility/access.
 export async function detail(cfg,actor,key){id(key);return financeTransaction(cfg,actor,async(db,user)=>{
- const registro=(await db.query(`SELECT ${columns},c.Status,CONVERT(varchar(40),c.Valor) Valor,
+ const registro=(await db.query(`SELECT ${columns(cfg)},c.Status,CONVERT(varchar(40),c.Valor) Valor,
  CONVERT(varchar(16),c.InicioPrevisto,126) InicioPrevisto,CONVERT(varchar(16),c.FimPrevisto,126) FimPrevisto,
  CONVERT(varchar(16),c.EntradaReal,126) EntradaReal,CONVERT(varchar(16),c.SaidaReal,126) SaidaReal,
  c.EntradaOrigem,c.SaidaOrigem,c.CriadoPor,CONVERT(varchar(27),c.CriadoEmUtc,126) CriadoEmUtc

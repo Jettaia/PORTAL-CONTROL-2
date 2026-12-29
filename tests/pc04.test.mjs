@@ -23,6 +23,17 @@ test('PC-04 HTTP e serviço: ciclo individual, publicação e revisão preservam
   try{const response=await call(suffix,body,headers,resource),result=await response.json();assert.equal(response.status,status,JSON.stringify(result));assert.equal(queue.length,0);assert.equal(commits,begins&&status<400?1:0);assert.equal(rollbacks,begins&&status>=400?1:0);check?.(result);inspect?.(sql);}finally{mock.mock.restore();}
  }
  await t.test('múltiplos depósitos combinam filtro, cursor e escopo',()=>run({suffix:'?depositoIds=2,3,2&situacao=ABERTA&antes=90',queue:[[],[manager],[]],inspect:sql=>{assert.match(sql.at(-1),/c.DepositoId IN\(2,3\)/);assert.match(sql.at(-1),/uf.UsuarioId=1/);assert.match(sql.at(-1),/c.Status='ABERTA'/);assert.match(sql.at(-1),/c.ContratacaoId<90/);}}));
+ await t.test('múltiplas situações combinam alternativas no escopo e mantêm os demais filtros',()=>run({
+  suffix:'?painel=1&depositoIds=2,3&situacao=ABERTA,CANCELADA,ABERTA&antes=90',queue:[[],[manager],[]],
+  inspect:sql=>{const query=sql.at(-1);assert.match(query,/uf.UsuarioId=1[\s\S]*c.Status='ABERTA'[\s\S]* OR \(c.Status='CANCELADA'\)/);assert.match(query,/c.DepositoId IN\(2,3\)/);assert.match(query,/c.ContratacaoId<90/);assert.doesNotMatch(query,/c.Status<>'CANCELADA'/);}
+ }));
+ await t.test('Diretor mantém a visão global apenas para prontas para liberar em seleção mista',()=>run({
+  suffix:'?situacao=LIBERADA,PRONTAS_PARA_LIBERAR',queue:[[],[{...manager,Gestor:0,Diretor:1}],[]],
+  inspect:sql=>assert.match(sql.at(-1),/WHERE \(\(EXISTS\(SELECT 1 FROM Seguranca.UsuarioDeposito [\s\S]+?\) AND \(\(c.Status='LIBERADA'\)\)\) OR \(c.Status='ABERTA'/)
+ }));
+ for(const query of ['situacao=ABERTA,,CANCELADA','situacao=ABERTA,FORJADA','situacao=ABERTA,PAGO','situacao=ABERTA&situacao=CANCELADA']){
+  await t.test('lista de situações inválida: '+query,()=>run({suffix:'?'+query,status:400,queue:[]}));
+ }
  for(const query of ['depositoIds=1,,2','depositoIds=0,2','depositoIds=1%20OR%201=1','depositoIds=1&depositoIds=2','depositoIds=1,2&depositoId=1'])await t.test('lista de depósitos inválida: '+query,()=>run({suffix:'?'+query,status:400,queue:[]}));
  assert.equal((await call('',creation,{'x-user':''})).status,401);
  assert.equal((await call('',creation,{origin:'http://evil.test'})).status,403);

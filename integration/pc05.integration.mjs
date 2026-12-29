@@ -170,11 +170,11 @@ test('PC05 CPF fixo: navegador/HTTP/SQL real sem emissão, replay, concorrência
      await notes.getByRole('button',{name:'Salvar',exact:true}).click();
      const response=await saved;
      assert.equal(response.status(),200,await response.text());
-     await notes.getByText(text||'Adicionar justificativa',{exact:true}).waitFor();
+     await notes.getByText(text||'Adicionar',{exact:true}).waitFor();
      return (await response.json()).resultado;
     };
     const versao=Number(current.registro.Versao);
-    assert.equal(await notes.innerText(),'Adicionar justificativa');
+    assert.equal(await notes.innerText(),'Adicionar');
     await onTimeRow.locator('[data-column=observacoes]').getByRole('button',{name:/Adicionar justificativa/}).waitFor();
     await editNote();
     const original=await saveNote('Chegada antecipada.');

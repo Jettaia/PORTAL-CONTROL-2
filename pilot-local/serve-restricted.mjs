@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {pilotConfig,assertFinanceReady,assertContractExclusionReady,assertContractDepotChangeReady,assertDirectorReleaseReady,assertManualEntryOnlyReady,assertContractPreReleaseReady,clientesReady,contractContextReady,providerCommentsReady} from './runtime-config.mjs';
+import {pilotConfig,assertFinanceReady,assertContractExclusionReady,assertContractDepotChangeReady,assertDirectorReleaseReady,assertManualEntryOnlyReady,assertContractPreReleaseReady,contractOpenTimeReady,clientesReady,contractContextReady,providerCommentsReady} from './runtime-config.mjs';
 import {createPilotApp} from './app.mjs';
 import {withDb} from '../src/auth-db.js';
 import {windowsPrincipal} from '../src/sql-runtime.js';
@@ -20,6 +20,7 @@ await withDb(cfg,async db=>{
  await assertContractExclusionReady(cfg,db);await assertContractDepotChangeReady(cfg,db);await assertDirectorReleaseReady(cfg,db);
  await assertManualEntryOnlyReady(cfg,db);
  await assertContractPreReleaseReady(cfg,db);
+ cfg.pontoAposLiberacao=cfg.fin01&&await contractOpenTimeReady(db);
  cfg.prestadorComentarios=await providerCommentsReady(cfg,db);
  cfg.clientes=await clientesReady(cfg,db);
  cfg.contratacaoContexto=await contractContextReady(cfg,db);

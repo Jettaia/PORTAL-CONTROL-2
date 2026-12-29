@@ -7,7 +7,6 @@
 
 /* Fidelity to the approved A: compact controls, quiet table, and one export popover. */
 #pc04Page #pc04Panel .pc04-table table{border:0;border-radius:0;overflow:visible}
-#pc04Page #pc04Panel .pc04-table th{padding:16px}
 #pc04Page #pc04Panel #pc04Pane_tokens>.pc04-card>p{max-width:70ch;font-size:13px;line-height:1.65}
 #pc04Page #pc04Panel .pc04-toolbar .pc04-filter-actions button{flex:0 0 auto}
 #pc04Page #pc04Panel svg{width:18px;height:18px;flex:none}
@@ -23,31 +22,29 @@
 #pc04Page #pc04Panel .pc04-page-counts>button{display:flex;align-items:center;gap:8px;background:transparent;padding:8px 0;min-height:0;border:0;font-size:13px;font-weight:400;color:#506780}
 #pc04Page #pc04Panel .pc04-page-counts>button[aria-pressed=true]{color:#113d68;text-decoration:underline;text-underline-offset:6px}
 #pc04Page #pc04Panel .pc04-page-counts b{font-size:21px;font-weight:600;color:#113d68;margin-left:2px}
-#pc04Page #pc04Panel .pc04-count-note{margin-left:auto;font-size:11px;color:#506780}
 #pc04Page #pc04Panel .pc04-dot{width:7px;height:7px;border-radius:50%;background:#768696;display:inline-block;flex:none}
 #pc04Page #pc04Panel .pc04-dot.aberta{background:#d1782c}
 #pc04Page #pc04Panel .pc04-dot.prontas_para_liberar{background:#1e40af}
 #pc04Page #pc04Panel .pc04-dot.pre_liberada{background:#68449a}
 #pc04Page #pc04Panel .pc04-dot.liberada{background:#378161}
 #pc04Page #pc04Panel .pc04-dot.pago{background:#166534}
-#pc04Page #pc04Panel .pc04-filters{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:18px 20px;align-items:start}
-#pc04Page #pc04Panel .pc04-filter-primary{display:flex;align-items:flex-end;gap:12px;max-width:none;min-width:0;flex-wrap:wrap}
-#pc04Page #pc04Panel .pc04-quick-search{display:flex;align-items:center;flex-direction:row;gap:9px;border:1px solid #c5d2df;border-radius:7px;padding:0 12px;flex:1;min-width:180px;max-width:360px;min-height:42px;color:#506780}
+#pc04Page #pc04Panel .pc04-filters{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;padding:14px 16px;align-items:end}
+#pc04Page #pc04Panel .pc04-filter-primary{display:flex;align-items:flex-end;gap:10px;max-width:none;min-width:0;flex-wrap:wrap}
+#pc04Page #pc04Panel .pc04-quick-search{display:flex;align-items:center;flex-direction:row;gap:8px;border:1px solid #c5d2df;border-radius:7px;padding:0 10px;flex:1;min-width:160px;max-width:320px;min-height:42px;color:#506780}
 #pc04Page #pc04Panel .pc04-quick-search input{border:0;padding:11px 0;min-height:42px;background:transparent;font-size:13px;font-weight:400;outline-offset:4px}
 #pc04Page #pc04Panel .pc04-compact-filter{font-size:0;gap:0;flex:none}
-#pc04Page #pc04Panel .pc04-depot-picker{position:relative;min-width:0;width:210px;max-width:100%;color:#506780}
-#pc04Page #pc04Panel .pc04-depot-picker>summary{cursor:pointer;border:1px solid #c5d2df;border-radius:7px;padding:13px 12px;min-height:44px;box-sizing:border-box;font-size:12px;overflow-wrap:anywhere;background:#fff}
-#pc04Page #pc04Panel .pc04-depot-picker[open]>summary{outline:2px solid #f68b28;outline-offset:2px}
-#pc04Page #pc04Panel .pc04-depot-options{position:absolute;z-index:20;top:calc(100% + 8px);left:0;width:320px;max-width:calc(100vw - 64px);box-sizing:border-box;background:#fff;border:1px solid #c5d2df;border-radius:8px;box-shadow:0 8px 24px #12365826;padding:8px}
-#pc04Page #pc04Panel .pc04-depot-choices{max-height:260px;overflow-y:auto}
-#pc04Page #pc04Panel .pc04-depot-choices label{display:flex;flex-direction:row;align-items:center;gap:10px;padding:10px 8px;font-size:13px;cursor:pointer;overflow-wrap:anywhere}
-#pc04Page #pc04Panel .pc04-depot-choices label:hover{background:#edf3f9}
-#pc04Page #pc04Panel .pc04-depot-choices input{width:18px;height:18px;min-height:0;flex:none;margin:0;accent-color:#164c7e}
-#pc04Page #pc04Panel .pc04-depot-actions{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid #e1e8ef;padding-top:8px}
-#pc04Page #pc04Panel .pc04-depot-actions button{flex:1;padding:10px;font-size:12px;white-space:normal}
+#pc04Page #pc04Panel .pc04-checkbox-filter{position:relative;min-width:0;width:174px;max-width:100%;color:#506780}
+#pc04Page #pc04Panel .pc04-checkbox-filter>summary{cursor:pointer;border:1px solid #c5d2df;border-radius:7px;padding:0 10px;height:44px;box-sizing:border-box;font-size:12px;background:#fff;align-content:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pc04Page #pc04Panel .pc04-checkbox-filter[open]>summary{outline:2px solid #f68b28;outline-offset:2px}
+#pc04Page #pc04Panel .pc04-checkbox-options{position:absolute;z-index:20;top:calc(100% + 8px);left:0;width:288px;max-width:calc(100vw - 64px);box-sizing:border-box;background:#fff;border:1px solid #c5d2df;border-radius:8px;box-shadow:0 8px 24px #12365826;padding:8px}
+#pc04Page #pc04Panel .pc04-checkbox-choices{max-height:260px;overflow-y:auto}
+#pc04Page #pc04Panel .pc04-checkbox-choices label{display:flex;flex-direction:row;align-items:center;gap:10px;padding:10px 8px;font-size:13px;cursor:pointer;overflow-wrap:anywhere}
+#pc04Page #pc04Panel .pc04-checkbox-choices label:hover{background:#edf3f9}
+#pc04Page #pc04Panel .pc04-checkbox-choices input{width:18px;height:18px;min-height:0;flex:none;margin:0;accent-color:#164c7e}
+#pc04Page #pc04Panel .pc04-checkbox-actions{display:flex;gap:8px;flex-wrap:wrap;border-top:1px solid #e1e8ef;padding-top:8px}
+#pc04Page #pc04Panel .pc04-checkbox-actions button{flex:1;padding:8px;font-size:12px;white-space:normal}
 #pc04Page #pc04Panel input.pc05-fixed-code{width:180px;max-width:100%;font-size:28px;font-weight:700;letter-spacing:.15em;text-align:center;color:#123d66;background:#edf3f9;font-variant-numeric:tabular-nums}
-@media(max-width:700px){#pc04Page #pc04Panel .pc04-depot-picker{width:100%}}
-#pc04Page #pc04Panel .pc04-compact-filter select{width:168px;min-height:44px;font-size:12px;font-weight:400;color:#506780}
+#pc04Page #pc04Panel .pc04-compact-filter select{width:138px;min-height:44px;font-size:12px;font-weight:400;color:#506780}
 #pc04Page #pc04Panel .pc04-compact-filter.pc04-count-period{gap:4px;color:#506780;font-size:12px;font-weight:500}
 #pc04Page #pc04Panel .pc04-filter-advanced{margin:0;min-width:0}
 #pc04Page #pc04Panel .pc04-filter-advanced>summary{display:flex;align-items:center;min-height:44px;padding:10px 0;white-space:nowrap;font-size:12px;color:#506780;cursor:pointer}
@@ -57,16 +54,26 @@
 #pc04Page #pc04Panel .pc04-pagination .pc04-refresh{font-size:11px;min-height:32px;background:transparent;padding:6px 0;font-weight:400}
 #pc04Page #pc04Panel .pc04-table tbody tr:nth-child(even){background:#fff}
 #pc04Page #pc04Panel .pc04-table tbody tr:hover{background:#f8fafc}
-#pc04Page #pc04Panel .pc04-table td{padding:19px 16px;font-size:12px}
-#pc04Page #pc04Panel .pc04-table td:last-child .pc04-edit{width:40px;min-width:40px;padding:8px;display:inline-flex;align-items:center;justify-content:center;color:#506780}
-#pc04Page #pc04Panel .pc04-table .pc04-contracts-table{min-width:1260px}
+#pc04Page #pc04Panel .pc04-list-surface{container-type:inline-size}
+#pc04Page #pc04Panel .pc04-table .pc04-contracts-table{min-width:0;table-layout:fixed}
+#pc04Page #pc04Panel .pc04-contracts-table :is(th,td){box-sizing:border-box;min-width:0;padding:9px 7px;white-space:normal;overflow-wrap:anywhere}
+#pc04Page #pc04Panel .pc04-contracts-table th[data-column]{text-align:center;vertical-align:middle;text-wrap:balance}
+#pc04Page #pc04Panel .pc04-contracts-table td small{margin-top:3px}
+#pc04Page #pc04Panel .pc04-contracts-table td button{margin:0}
+#pc04Page #pc04Panel .pc04-contracts-table th[data-column=prestador]{width:17%}
+#pc04Page #pc04Panel .pc04-contracts-table th[data-column=total-prestador]{width:max(80px,7cqi);padding-inline:5px}
+#pc04Page #pc04Panel .pc04-contracts-table th[data-column=problemas-ponto]{width:7%}
+#pc04Page #pc04Panel .pc04-contracts-table th:is([data-column=servico],[data-column=horario],[data-column=horario-manual]){width:8%}
+#pc04Page #pc04Panel .pc04-contracts-table th[data-column=valor]{width:9%}
+#pc04Page #pc04Panel .pc04-contracts-table th[data-column=situacao]{width:10%}
+#pc04Page #pc04Panel .pc04-contracts-table th[data-column=acoes]{width:10%}
+#pc04Page #pc04Panel .pc04-cell-label{display:none}
+#pc04Page #pc04Panel .pc04-table td:last-child .pc04-edit{width:32px;min-width:32px;padding:5px;display:inline-flex;align-items:center;justify-content:center;color:#506780}
 #pc04Page #pc04Panel .pc04-table:focus-visible{outline:2px solid #819cb7;outline-offset:-2px}
-#pc04Page #pc04Panel .pc04-contracts-table [data-column=prestador]{min-width:176px}
-#pc04Page #pc04Panel .pc04-contracts-table :is([data-column=total-prestador],[data-column=problemas-ponto]){box-sizing:border-box;width:124px;min-width:124px;text-align:center}
+#pc04Page #pc04Panel .pc04-contracts-table :is([data-column=total-prestador],[data-column=problemas-ponto]){text-align:center}
 #pc04Page #pc04Panel .pc04-contracts-table td:is([data-column=total-prestador],[data-column=problemas-ponto]){color:#113d68;font-weight:650;font-variant-numeric:tabular-nums}
 #pc04Page #pc04Panel .pc04-contracts-table .pc04-person{max-width:100%;white-space:normal;overflow-wrap:anywhere}
 #pc04Page #pc04Panel .pc04-contracts-table label.pc04-person{margin:0;cursor:pointer;font-weight:600}
-#pc04Page #pc04Panel .pc04-contracts-table:has(.pc04-comment-flag) [data-column=prestador]{min-width:208px}
 #pc04Page #pc04Panel .pc04-provider-name{display:flex;align-items:center;gap:6px}
 #pc04Page #pc04Panel [data-comment-tone=POSITIVO]{--pc04-comment-ink:#19634b;--pc04-comment-chip:#d9efe2}
 #pc04Page #pc04Panel [data-comment-tone=NEGATIVO]{--pc04-comment-ink:#9b3f3e;--pc04-comment-chip:#f7dedb}
@@ -75,13 +82,12 @@
 #pc04Page #pc04Panel .pc04-provider-comment{width:min(480px,calc(100vw - 32px))}
 #pc04Page #pc04Panel .pc04-comment-type{display:inline-block;padding:4px 9px;border-radius:5px;background:var(--pc04-comment-chip);color:var(--pc04-comment-ink)}
 #pc04Page #pc04Panel .pc04-comment-text{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
-#pc04Page #pc04Panel .pc04-contracts-table :is([data-column=servico],[data-column=horario],[data-column=horario-manual]){min-width:116px}
 #pc04Page #pc04Panel .pc04-contracts-table td:is([data-column=servico],[data-column=horario],[data-column=horario-manual])>small{font-size:inherit}
-#pc04Page #pc04Panel .pc04-contracts-table [data-column=valor]{text-align:right;white-space:nowrap;font-weight:600}
-#pc04Page #pc04Panel .pc04-contracts-table [data-column=observacoes]{width:21%;min-width:178px}
-#pc04Page #pc04Panel .pc04-contracts-table [data-column=situacao]{min-width:92px}
+#pc04Page #pc04Panel .pc04-contracts-table td[data-column=valor]{text-align:right;font-weight:600}
+#pc04Page #pc04Panel .pc04-contracts-table .pc04-status{max-width:100%;padding:4px 5px;white-space:normal}
 #pc04Page #pc04Panel .pc04-contracts-table tr:has(.pc04-observation-form:not([hidden])) td{vertical-align:top}
 #pc04Page #pc04Panel .pc04-row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
+#pc04Page #pc04Panel .pc04-contracts-table td[data-column=acoes] button{max-width:100%;padding:5px;white-space:normal;overflow-wrap:anywhere}
 #pc04Page #pc04Panel .pc04-point-alert{display:inline-flex;color:#b42318;vertical-align:middle;margin-inline-start:3px}
 #pc04Page #pc04Panel .pc04-point-alert svg{width:15px;height:15px}
 #pc04Page #pc04Panel button.pc04-observation-edit{display:block;width:100%;min-height:36px;padding:6px 4px;background:transparent;text-align:left;font-size:12px;font-weight:400;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -89,7 +95,7 @@
 #pc04Page #pc04Panel button.pc04-observation-edit:hover{background:#e7edf4}
 #pc04Page #pc04Panel td:has(.pc04-observation-edit:not([hidden]):not(:disabled)){cursor:pointer}
 #pc04Page #pc04Panel .pc04-observation-form{display:grid;gap:6px}
-#pc04Page #pc04Panel .pc04-observation-form textarea{min-height:70px}
+#pc04Page #pc04Panel .pc04-observation-form textarea{width:100%;min-width:0;min-height:70px;box-sizing:border-box;resize:vertical}
 #pc04Page #pc04Panel .pc04-observation-actions{display:flex;flex-wrap:wrap;gap:4px}
 #pc04Page #pc04Panel .pc04-observation-actions button{padding:6px 9px;min-height:36px;font-size:12px}
 #pc04Page #pc04Panel .pc04-status{font-size:11px;font-weight:500;padding:5px 8px;border-radius:5px}
@@ -117,13 +123,13 @@
 #pc04Page #pc04Panel .pc04-current-value strong{font-size:22px;font-weight:600;color:#113d68}
 @media(max-width:1100px){
  #pc04Page #pc04Panel .pc04-toolbar{align-items:flex-start;flex-direction:column}
- #pc04Page #pc04Panel .pc04-count-note{display:none}
  #pc04Page #pc04Panel .pc04-filter-primary{gap:10px}
- #pc04Page #pc04Panel .pc04-compact-filter select{width:154px}
 }
 @media(max-width:700px){
  #pc04Page #pc04Panel .pc04-filters{grid-template-columns:1fr;padding:16px;gap:10px}
- #pc04Page #pc04Panel .pc04-filter-primary{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+ #pc04Page #pc04Panel .pc04-filter-primary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ #pc04Page #pc04Panel .pc04-checkbox-filter{width:100%}
+ #pc04Page #pc04Panel .pc04-situation-picker .pc04-checkbox-options{left:auto;right:0}
  #pc04Page #pc04Panel .pc04-quick-search{grid-column:1/-1;width:100%;max-width:none;min-width:0}
  #pc04Page #pc04Panel .pc04-compact-filter select{width:100%;font-size:11px}
  #pc04Page #pc04Panel .pc04-filter-primary>label:first-child{grid-column:1/-1}
@@ -266,8 +272,22 @@
 @media(max-width:700px){#pc04Page #pc04Panel #pc04Dialog .pc04-depot-actions{flex-direction:column}#pc04Page #pc04Panel #pc04Dialog .pc04-depot-actions button{width:100%}}
 @media(max-width:700px){#pc04Page #pc04Panel #pc04Dialog .pc04-datetime-parts{grid-template-columns:minmax(0,1fr) 96px;gap:10px}}
 
-#pc04Page #pc04Panel .pc04-table .pc04-release-select{width:44px;padding-inline:12px;text-align:center}
+#pc04Page #pc04Panel .pc04-table .pc04-release-select{width:34px;padding-inline:7px;text-align:center}
 #pc04Page #pc04Panel .pc04-release-select input{width:18px;height:18px;min-height:0;margin:0;padding:0;vertical-align:middle;accent-color:#113d68}
+@container (max-width: 749px){
+ #pc04Page #pc04Panel .pc04-contracts-table :is(thead,tbody){display:block}
+ #pc04Page #pc04Panel .pc04-contracts-table thead tr{display:flex}
+ #pc04Page #pc04Panel .pc04-contracts-table thead th:not(.pc04-release-select){position:absolute;width:1px;height:1px;padding:0;border:0;clip-path:inset(50%);overflow:hidden}
+ #pc04Page #pc04Panel .pc04-contracts-table thead th.pc04-release-select{width:100%;text-align:left;padding-inline:14px}
+ #pc04Page #pc04Panel .pc04-contracts-table thead .pc04-cell-label{display:inline;margin:0 0 0 8px}
+ #pc04Page #pc04Panel .pc04-contracts-table tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 14px;padding:14px;border-bottom:1px solid #e1e7ef}
+ #pc04Page #pc04Panel .pc04-contracts-table tbody td{border:0;padding:0;text-align:left}
+ #pc04Page #pc04Panel .pc04-contracts-table tbody td[data-column]{text-align:left}
+ #pc04Page #pc04Panel .pc04-contracts-table tbody .pc04-release-select{grid-area:1/2;justify-self:end;width:auto}
+ #pc04Page #pc04Panel .pc04-contracts-table tbody tr:has(.pc04-release-select) [data-column=prestador]{grid-column:1}
+ #pc04Page #pc04Panel .pc04-contracts-table tbody :is([data-column=prestador],[data-column=observacoes],.pc04-empty){grid-column:1/-1}
+ #pc04Page #pc04Panel .pc04-cell-label{display:block;margin-bottom:2px;color:#506780;font-size:11px;font-weight:600}
+}
 #pc04Page #pc04Panel .pc04-release-dialog .pc04-dialog-body{min-height:0}
 #pc04Page #pc04Panel .pc04-release-dialog .pc04-dialog-header h2{margin:0}
 #pc04Page #pc04Panel .pc04-release-dialog .pc04-dialog-footer{justify-content:flex-end;flex-wrap:wrap;gap:10px}

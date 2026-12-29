@@ -31,7 +31,7 @@ export async function confirm(cfg,actor,token,key,body){
  // Authorization precedes input validation to consistently deny every mutation to readers.
  return write(cfg,actor,token,key,async db=>{
   keys(body,['reciboId','arquivo','baixaAnteriorId']);const receipt=id(body.reciboId),f=file(body.arquivo);
-  const origin=(await db.query(`SELECT r.ReciboId,CONVERT(varchar(10),r.DataEmissao,23) DataEmissao,CONVERT(varchar(40),r.ValorLiberado) Valor FROM Operacao.Contratacao c WITH(UPDLOCK,HOLDLOCK) JOIN Financeiro.ContratacaoRecibo r WITH(UPDLOCK,HOLDLOCK) ON r.ContratacaoId=c.ContratacaoId WHERE c.ContratacaoId=${id(key)} AND r.ReciboId=${receipt} AND ${receiptEligible} AND ${receiptCompatible}`))[0];
+  const origin=(await db.query(`SELECT r.ReciboId,CONVERT(varchar(10),r.DataEmissao,23) DataEmissao,CONVERT(varchar(40),r.ValorLiberado) Valor FROM Operacao.Contratacao c WITH(UPDLOCK,HOLDLOCK) JOIN Financeiro.ContratacaoRecibo r WITH(UPDLOCK,HOLDLOCK) ON r.ContratacaoId=c.ContratacaoId WHERE c.ContratacaoId=${id(key)} AND r.ReciboId=${receipt} AND ${receiptEligible} AND ${receiptCompatible(cfg)}`))[0];
   if(!origin)fail('RECIBO_ORIGEM_DIVERGENTE',409);
   const previous=(await db.query(paymentSql(key)))[0];if(previous){const current=(await db.query(`SELECT Sha256 FROM Financeiro.ContratacaoAnexo WHERE AnexoId=${id(previous.AnexoId)}`))[0];if(String(previous.ReciboId)===receipt&&current.Sha256===f.sha)return;fail('PAGAMENTO_JA_CONFIRMADO',409);}
   const latest=(await db.query(`SELECT MAX(BaixaId) UltimaBaixaId FROM Financeiro.ContratacaoBaixa WHERE ContratacaoId=${id(key)}`))[0].UltimaBaixaId;if((latest===null?null:String(latest))!==(body.baixaAnteriorId===null?null:id(body.baixaAnteriorId)))fail('REGISTRO_ALTERADO_ATUALIZE',409);

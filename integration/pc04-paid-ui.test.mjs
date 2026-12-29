@@ -35,16 +35,22 @@ test('Contratações: Gestor vê, filtra e consulta a situação Pago', {timeout
   const counter=page.locator('.pc04-page-counts button').filter({hasText:'Pagas'});
   assert.equal(await counter.locator('b').innerText(),'1');
   await counter.click();
-  const situation=page.getByRole('combobox',{name:'Filtrar por Situação'});
-  await page.waitForFunction(()=>document.querySelector('[data-pc04-filter=situacao]')?.value==='PAGO');
+  const situation=page.locator('.pc04-situation-picker');
+  await page.waitForFunction(()=>document.querySelector('.pc04-situation-picker input[value=PAGO]')?.checked);
   assert.equal(queries.at(-1),'PAGO');
-  assert.deepEqual(await situation.locator('option').allTextContents(),['Todas, exceto canceladas','Aberta','Pré-liberada','Pronta para liberar','Liberada','Pago','Cancelada']);
+  await situation.locator('summary').click();
+  assert.deepEqual(await situation.locator('.pc04-checkbox-choices label').allTextContents(),['Aberta','Pré-liberada','Pronta para liberar','Liberada','Pago','Cancelada']);
+  await situation.locator('summary').press('Escape');
   await row.getByRole('button',{name:'Serviço conferido'}).click();
   await page.locator('#pc04Dialog .pc04-dialog-header').getByText('Pago',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Fechar contratação'}).click();
   contract.Situacao='LIBERADA';
   await refresh.click();await row.waitFor({state:'hidden'});
-  await situation.selectOption('LIBERADA');await row.getByText('Liberada',{exact:true}).waitFor();
+  await situation.locator('summary').click();
+  await situation.getByRole('checkbox',{name:'Pago',exact:true}).uncheck();
+  await situation.getByRole('checkbox',{name:'Liberada',exact:true}).check();
+  await situation.getByRole('button',{name:'Aplicar situações'}).click();
+  await row.getByText('Liberada',{exact:true}).waitFor();
   assert.equal(queries.at(-1),'LIBERADA');assert.deepEqual(financeRequests,[]);
  }finally{
   await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));

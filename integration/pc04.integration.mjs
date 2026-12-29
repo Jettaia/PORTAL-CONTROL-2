@@ -210,6 +210,12 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
    const panelCancelled=await query(admin,'&painel=1&situacao=CANCELADA');
    assert.equal(panelCancelled.totalCanceladas,1);
    assert.deepEqual(panelCancelled.registros.map(row=>row.Status),['CANCELADA']);
+   const bothFilters={dataServico:totalDay,painel:'1',situacao:'ABERTA,CANCELADA'};
+   const panelBoth=await listContracts(cfg,1,undefined,bothFilters);
+   assert.equal(panelBoth.valorTotal,'95.45');
+   assert.equal(panelBoth.totalCanceladas,1);
+   assert.deepEqual(new Set(panelBoth.registros.map(row=>row.Status)),new Set(['ABERTA','CANCELADA']));
+   assert.equal((await listContracts(cfg,aId,undefined,bothFilters)).valorTotal,'20.20');
    const onlyCancelledDepot=await query(admin,'&painel=1&depositoId=2');
    assert.deepEqual(onlyCancelledDepot.registros,[]);
    assert.equal(onlyCancelledDepot.totalCanceladas,1);
@@ -218,6 +224,11 @@ test('PC-04: criação, concorrência, horários, conferência, revisão e cance
    assert.equal(report.quantidade,201);
    assert.deepEqual(report.gruposCancelados,[]);
    assert.match(report.filtrosTexto,/Todas, exceto canceladas/);
+   const reportBoth=await exportContracts(cfg,1,bothFilters);
+   assert.equal(reportBoth.quantidade,202);
+   assert.equal(reportBoth.total,'20.20');
+   assert.equal(reportBoth.gruposCancelados.length,1);
+   assert.match(reportBoth.filtrosTexto,/ABERTA, CANCELADA/);
    assert.equal((await query(a,'&depositoId=2')).valorTotal,'0.00');
    assert.equal((await query(finance)).valorTotal,'0.00');
    await db.query(`INSERT Operacao.ContratacaoContexto(ContratacaoId,Observacao) VALUES(${id},N'Contexto restrito à operação');`);

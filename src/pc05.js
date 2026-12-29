@@ -3,7 +3,7 @@ import {withDb,intLiteral,nvarcharLiteral as s} from './auth-db.js';
 import {localSupervisorSql,roleSql} from './access-policy.js';
 import {hashToken,newToken} from './security.js';
 import {PlanningError} from './b3.js';
-import {transaction,event} from './pc04.js';
+import {transaction,event,canCompleteReleasedTime} from './pc04.js';
 
 const fail=(message,status=400)=>{throw new PlanningError(message,status);};
 const id=value=>{if(!/^[1-9]\d*$/.test(String(value)))fail('IDENTIFICADOR_INVALIDO');try{return intLiteral(value);}catch{fail('IDENTIFICADOR_INVALIDO');}};
@@ -58,7 +58,7 @@ async function authorizedTablet(db,raw,now){
  const t=(await db.query(`SELECT t.TabletId,t.DepositoId,t.EmissorId,t.Falhas,${dates} FROM Operacao.TabletPC05 t WITH(UPDLOCK,HOLDLOCK) WHERE t.ExcluidoEmUtc IS NULL AND t.SessaoHash='${hashToken(raw)}' AND ${issuerActive('t')} AND ${activeLink()}`))[0];
  if(!t||!t.DepositoId||t.RevogadoEmUtc||!t.AtivadoEmUtc||(t.ExpiraEmUtc!==null&&!after(t.ExpiraEmUtc,now.AgoraUtc))||Number(t.Falhas)>=5)fail('AUTORIZACAO_TABLET_INVALIDA',401);return t;
 }
-function open(row){if(row.Status!=='ABERTA'||row.PagoEmUtc||Number(row.LiberacaoBloqueada)===1)fail('CONTRATACAO_FECHADA',409);if(row.HorarioPendenteId)fail('HORARIOS_PENDENTES_APROVACAO',409);}
+function open(row){if(!canCompleteReleasedTime(row)&&(row.Status!=='ABERTA'||row.PagoEmUtc||Number(row.LiberacaoBloqueada)===1))fail('CONTRATACAO_FECHADA',409);if(row.HorarioPendenteId)fail('HORARIOS_PENDENTES_APROVACAO',409);}
 
 export async function issue(){fail('GERACAO_TOKEN_DESATIVADA',410);}
 const depotScope=(actor,user,alias='f')=>user.admin?'1=1':`EXISTS(SELECT 1 FROM Seguranca.UsuarioDeposito ud WHERE ud.UsuarioId=${id(actor)} AND ud.DepositoId=${alias}.DepositoId AND ud.RevogadoEmUtc IS NULL)`;
@@ -216,11 +216,13 @@ async function consumePoint(cfg,raw,body,byDepotLink){
   }
   const local=`CONVERT(datetime2(0),${s(now.AgoraLocal,30)},126)`,day=`CONVERT(date,${local})`;
   const cpf="REPLACE(REPLACE(REPLACE(p.CPF,'.',''),'-',''),' ','')";
+  const openTime=cfg.fin01===true&&cfg.pontoAposLiberacao===true;
+  const openRelease=openTime?" OR (c.Status='LIBERADA' AND c.VersaoLiberacaoSemPonto IS NOT NULL)":'';
   const matches=await db.query(`SELECT TOP(2) c.ContratacaoId,c.Status,c.PagoEmUtc,c.LiberacaoBloqueada,
-   CONVERT(varchar(19),c.EntradaReal,126) EntradaReal
+   CONVERT(varchar(19),c.EntradaReal,126) EntradaReal${openTime?',c.VersaoLiberacaoSemPonto':''}
    FROM Operacao.Contratacao c WITH(UPDLOCK,HOLDLOCK) JOIN Cadastro.Prestador p ON p.PrestadorId=c.PrestadorId
    WHERE LEFT(${cpf},4)=${s(body.codigo,4)} AND LEN(${cpf})=11
-   AND c.Status='ABERTA' AND c.PagoEmUtc IS NULL AND c.LiberacaoBloqueada=0 AND c.SaidaReal IS NULL
+   AND ((c.Status='ABERTA' AND c.PagoEmUtc IS NULL AND c.LiberacaoBloqueada=0)${openRelease}) AND c.SaidaReal IS NULL
    AND c.DataServico BETWEEN DATEADD(day,-1,${day}) AND ${day}
    AND ((c.EntradaReal IS NULL AND (c.DataServico=${day} OR c.FimPrevisto>=${local})) OR c.EntradaReal<=${local})
    AND ${pointScope} AND ${issuerDepotScope(id(t.EmissorId))}

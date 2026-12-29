@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -17,14 +17,14 @@ const queuePath = '/api/financeiro/contratacoes';
 const planningFilter = 'PRE_LIBERADAS_E_AGUARDANDO_PAGAMENTO';
 
 test('Pré-liberação no Portal: Gestor e Coordenador publicam previsão e Financeiro registra a baixa', {
-  skip: process.env.PRE_RELEASE_SQL_TESTS !== 'YES', timeout: 240_000,
+  skip: process.env.PRE_RELEASE_SQL_TESTS !== 'YES', timeout: 300_000,
 }, async t => {
   const sqlServer = 'localhost\\SQLEXPRESS';
   const database = 'JETTA_CONTROL_B3_TEST_' + randomBytes(6).toString('hex');
   const cfg = {
     server: sqlServer, database, port: 0, host: '127.0.0.1',
     driver: 'ODBC Driver 18 for SQL Server', trust: true, token: randomBytes(32).toString('hex'),
-    mfaRequired: false, pc01: true, pc02: true, pc03: true, pc04: true, fin01: true,
+    mfaRequired: false, pc01: true, pc02: true, pc03: true, pc04: true, pc05: true, fin01: true,
   };
   const password = randomBytes(20).toString('hex') + 'aA1!';
   const master = await connectPilot('master', sqlServer);
@@ -264,6 +264,70 @@ test('Pré-liberação no Portal: Gestor e Coordenador publicam previsão e Fina
     const estimatedAgain = (await action(manager, withdrawn, 'pre-liberar')).resultado;
     await action(manager, estimatedAgain, 'cancelar', { motivo: 'Cancelamento sintético' });
     assert.deepEqual((await queue('PRE_LIBERADO')).registros, []);
+    await t.test('pré-liberada entra no Financeiro sem batidas e recebe saída pelo tablet depois do pagamento', async () => {
+      await waitForBudget(52);
+      cfg.pontoAposLiberacao = true;
+      const [clock] = await db.query(`SELECT CONVERT(varchar(16),DATEADD(minute,-5,h.Local),126) Entrada,
+        CONVERT(varchar(16),DATEADD(hour,1,h.Local),126) SaidaPrevista
+        FROM (SELECT CONVERT(datetime2(0),SYSUTCDATETIME() AT TIME ZONE 'UTC' AT TIME ZONE 'E. South America Standard Time') Local) h`);
+      let contract = (await call(admin, contractPath, {
+        depositoId: 1, prestadorId: 1, tipoServicoId: 1, gestorId: manager.id, inicioPrevisto: clock.Entrada,
+        fimPrevisto: clock.SaidaPrevista, valor: '98.50', motivo: 'Contratação sintética para validar ponto pendente',
+      }, 201)).resultado;
+      await ageReleaseFixture(db, contract.ContratacaoId);
+      assert.equal((await action(coordinator, contract, 'conferir', {}, 409)).erro, 'HORARIOS_REAIS_OBRIGATORIOS');
+      contract = (await action(manager, contract, 'pre-liberar')).resultado;
+      const contractUrl = `${contractPath}/${contract.ContratacaoId}`;
+      const financeUrl = `${queuePath}/${contract.ContratacaoId}`;
+      const releasePage = await open(coordinator, `contratacoes/${contract.ContratacaoId}/resumo`);
+      const dialog = releasePage.locator('#pc04Dialog');
+      await dialog.getByRole('button', { name: 'Conferir e liberar para pagamento', exact: true }).click();
+      await dialog.getByText(/ponto faltante poderá ser completado após o pagamento/).waitFor();
+      const response = await mutation(releasePage, contractUrl + '/conferir', () =>
+        dialog.getByRole('button', { name: 'Confirmar liberação', exact: true }).click());
+      contract = response.resultado;
+      const releaseVersion = contract.Versao;
+      assert.equal(contract.VersaoLiberacaoSemPonto, releaseVersion);
+      assert.equal(contract.Status, 'LIBERADA');
+      assert.equal(contract.EntradaReal, null);
+      assert.equal(contract.SaidaReal, null);
+      assert.equal((await call(finance.context, financeUrl)).registro.Situacao, 'AGUARDANDO_PAGAMENTO');
+      const {recibo} = await call(finance.context, financeUrl + '/recibo', {});
+      assert.equal(recibo.VersaoOrigem, releaseVersion);
+      const paymentBody = { reciboId: recibo.ReciboId, baixaAnteriorId: null,
+        arquivo: { nome: attachment.name, tipo: attachment.mimeType, conteudoBase64: attachment.buffer.toString('base64') } };
+      const paid = await call(finance.context, financeUrl + '/pagamento', paymentBody);
+      assert.equal(paid.pagamento.Valor, '98.50');
+      assert.equal((await call(finance.context, financeUrl)).registro.Situacao, 'PAGO');
+      const hours = await action(manager, contract, 'horarios', { entradaReal: clock.Entrada, motivo: 'Entrada confirmada após o pagamento' });
+      assert.equal(hours.resultado.HorarioSolicitado, true);
+      const pending = (await call(coordinator.context, '/api/pc04/horarios-pendentes')).registros;
+      const request = pending.find(item => item.ContratacaoId === contract.ContratacaoId);
+      assert.ok(request);
+      contract = (await action(coordinator, hours.resultado, `horarios/${request.SolicitacaoId}/decidir`, { aprovar: true })).resultado;
+      assert.equal(contract.EntradaOrigem, 'MANUAL');
+      assert.equal(contract.SaidaReal, null);
+      const changedEntry = clock.Entrada.slice(0,10) + 'T00:00';
+      if(changedEntry!==clock.Entrada)assert.equal((await action(coordinator, contract, 'horarios', {
+        entradaReal: changedEntry, motivo: 'Tentativa de substituir hora gravada',
+      }, 409)).erro, 'PONTO_REGISTRADO_PRESERVADO');
+      assert.equal((await action(coordinator, contract, 'revisar', { valor: '100.00', motivo: 'Tentativa de ajuste' }, 409)).erro, 'CONTRATACAO_LIBERADA_BLOQUEADA');
+      const {link} = await call(coordinator.context, '/api/pc05/links-apontamento/1/gerar', {});
+      const linkKey = new URLSearchParams(link.split('#')[1]).get('chave');
+      const punch = await fetch(origin + '/api/pc05/apontamento', {method:'POST', headers:{Origin:origin,'x-jetta-request':'web',Authorization:'Bearer '+linkKey,'Content-Type':'application/json'}, body:JSON.stringify({codigo:'1234',requisicaoId:randomUUID()})});
+      assert.equal(punch.status, 200, await punch.text());
+      const final = (await call(coordinator.context, contractUrl)).registro;
+      assert.equal(final.Situacao, 'PAGO');
+      assert.equal(final.EntradaOrigem, 'MANUAL');
+      assert.equal(final.SaidaOrigem, 'TOKEN');
+      assert.equal(final.ValorLiberado, '98.50');
+      assert.equal(final.VersaoLiberacaoSemPonto, releaseVersion);
+      assert.ok(final.Versao > releaseVersion);
+      assert.equal(Number((await call(finance.context, financeUrl)).registro.ReciboCompativel), 1);
+      assert.equal((await call(finance.context, financeUrl + '/recibo', {})).recibo.ReciboId, recibo.ReciboId);
+      assert.equal((await call(finance.context, financeUrl + '/pagamento', paymentBody)).pagamento.BaixaId, paid.pagamento.BaixaId);
+      await releasePage.close();
+    });
     assert.deepEqual(pageErrors, []);
     t.diagnostic('Coordenador registrou entrada e saída e liberou após o prazo. Total de R$ 780,00 sem duplicação. Financeiro emitiu recibo e confirmou baixa de R$ 300,00 com anexo sintético.');
   } finally {
