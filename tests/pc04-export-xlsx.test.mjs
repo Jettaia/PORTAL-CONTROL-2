@@ -97,14 +97,23 @@ test('date-only cells handle leap days and never silently roll invalid dates for
   assert.match(cell(sheet, 'A6'), /<v>61<\/v>/);
 });
 
-test('cancelled rows retain numeric dates and amounts alongside a zero subtotal', () => {
-  const cancelled = { ...record, Status: 'CANCELADA' };
-  const report = { total: '0.00', grupos: [{ ...group, registros: [cancelled], subtotal: '0.00' }], temCanceladas: true };
+test('cancelled rows stay in their own worksheet with numeric dates and amounts', () => {
+  const cancelledGroup = { nome: 'Prestador cancelado', registros: [{ ...record, Valor: '75.50', Status: 'CANCELADA' }] };
+  const report = { ...base, gruposCancelados: [cancelledGroup] };
   const files = entries(contractsWorkbook(report));
-  const sheet = files.get('xl/worksheets/sheet1.xml');
-  assert.match(cell(sheet, 'A2'), /s="10"><v>\d+<\/v>/);
-  assert.match(files.get('xl/styles.xml'), /numFmtId="167" formatCode="dd\/mm\/yyyy&quot; \(cancelada\)&quot;"/);
-  assert.match(cell(sheet, 'C2'), /<v>100.25<\/v>/);
-  assert.match(cell(sheet, 'D2'), /<v>0.00<\/v>/);
-  assert.match(sheet, /Contratações canceladas ficam fora dos totais/);
+  const main = files.get('xl/worksheets/sheet1.xml');
+  const cancelled = files.get('xl/worksheets/sheet2.xml');
+  assert.match(files.get('xl/workbook.xml'), /name="Contratações" sheetId="1" r:id="rId1".*name="Canceladas" sheetId="2" r:id="rId2"/);
+  assert.match(files.get('[Content_Types].xml'), /PartName="\/xl\/worksheets\/sheet2.xml"/);
+  assert.match(files.get('xl/_rels/workbook.xml.rels'), /Id="rId2"[^>]+Target="worksheets\/sheet2.xml"/);
+  assert.match(cell(main, 'D3'), /<v>100.25<\/v>/);
+  assert.doesNotMatch(main, /Prestador cancelado|75\.50/);
+  assert.match(cell(cancelled, 'A2'), /s="5"><v>\d+<\/v>/);
+  assert.match(cell(cancelled, 'B2'), /Prestador cancelado/);
+  assert.match(cell(cancelled, 'C2'), /<v>75.50<\/v>/);
+  assert.doesNotMatch(cancelled, /TOTAL|João|<c r="D/);
+
+  const onlyCancelled = entries(contractsWorkbook({ ...report, total: '0.00', grupos: [] }));
+  assert.match(onlyCancelled.get('xl/workbook.xml'), /<sheets><sheet name="Canceladas"[^>]+\/><\/sheets>/);
+  assert.equal(onlyCancelled.get('xl/worksheets/sheet1.xml'), cancelled);
 });

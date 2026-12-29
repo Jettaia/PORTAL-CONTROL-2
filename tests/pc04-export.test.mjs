@@ -36,22 +36,21 @@ test('PDF e Excel agrupam por prestador, ordenam por data e excluem canceladas d
  ]);
  const report = await exportData({}, 1);
  assert.deepEqual(report.grupos.map(g => [g.nome,g.subtotal,g.registros.map(r => r.DataServico)]), [
-  ['Ana','270.25',['2026-11-08','2026-11-09','2026-11-12']],
+  ['Ana','270.25',['2026-11-08','2026-11-12']],
   ['Ana','130.00',['2026-11-09']],
   ['Zélia','80.00',['2026-11-09']],
  ]);
+ assert.deepEqual(report.gruposCancelados,[{nome:'Ana',registros:[cancelled]}]);
  assert.equal(report.total, '480.25');
  assert.equal(report.quantidade, 5);
 
  await t.test('Excel', () => {
   const xlsx = contractsWorkbook(report).toString('utf8'); // O gerador armazena o XML da planilha sem compressão.
   assert.match(xlsx, /<c r="D2" s="9"><v>270\.25<\/v>/);
-  assert.match(xlsx, /<c r="A3" s="10"><v>\d+<\/v>/);
-  assert.match(xlsx, /<c r="C3"[^>]*><v>75\.50<\/v>/);
-  assert.doesNotMatch(xlsx, /<c r="D[34]"|<row r="[57]"/);
-  assert.match(xlsx, /<c r="D6" s="9"><v>130\.00<\/v>/);
-  assert.match(xlsx, /<c r="D8" s="9"><v>80\.00<\/v>/);
-  assert.match(xlsx, /<c r="D9" s="9"><v>480\.25<\/v>/);
+  assert.match(xlsx, /<c r="C2"[^>]*><v>75\.50<\/v>/);
+  assert.match(xlsx, /<c r="D5" s="9"><v>130\.00<\/v>/);
+  assert.match(xlsx, /<c r="D7" s="9"><v>80\.00<\/v>/);
+  assert.match(xlsx, /<c r="D8" s="9"><v>480\.25<\/v>/);
  });
 
  await t.test('PDF', async () => {
@@ -60,14 +59,17 @@ test('PDF e Excel agrupam por prestador, ordenam por data e excluem canceladas d
   const task = getDocument({data:new Uint8Array(buffer),useSystemFonts:true});
   try {
    const doc = await task.promise;
-   const page = await doc.getPage(1);
-   const {items} = await page.getTextContent();
-   const text = items.map(item => item.str || '').join(' ').replace(/\s+/g, ' ');
-   assert.match(text, /Quantidade: 5/);
+   assert.equal(doc.numPages,2);
+   const pageText=async number=>(await (await doc.getPage(number)).getTextContent()).items.map(item=>item.str||'').join(' ').replace(/\s+/g,' ');
+   const text=await pageText(1), cancelledText=await pageText(2);
+   assert.match(text, /Quantidade: 4/);
    assert.match(text, /08\/11\/2026 Ana R\$ 150,25 R\$ 270,25/);
-   assert.match(text, /09\/11\/2026 \(cancelada\) Ana R\$ 75,50/);
+   assert.doesNotMatch(text,/75,50|Contratações canceladas/);
    assert.match(text, /09\/11\/2026 Ana R\$ 130,00 R\$ 130,00/);
    assert.match(text, /TOTAL GERAL R\$ 480,25/);
+   assert.match(cancelledText,/Contratações canceladas Quantidade: 1 DATA NOME VALOR/);
+   assert.match(cancelledText,/09\/11\/2026 Ana R\$ 75,50/);
+   assert.doesNotMatch(cancelledText,/TOTAL GERAL|480,25|Zélia/);
   } finally {
    await task.destroy();
   }
@@ -77,10 +79,13 @@ test('PDF e Excel agrupam por prestador, ordenam por data e excluem canceladas d
 test('exportação filtrada por canceladas mantém as linhas e totaliza zero', async t=>{
  stubExportRows(t, [cancelled]);
  const report = await exportData({}, 1, {situacao:'CANCELADA'});
- assert.deepEqual(report.grupos, [{nome:'Ana',registros:[cancelled],subtotal:'0.00'}]);
- assert.equal(report.temCanceladas, true);
+ assert.deepEqual(report.grupos, []);
+ assert.deepEqual(report.gruposCancelados, [{nome:'Ana',registros:[cancelled]}]);
  assert.equal(report.quantidade, 1);
  assert.equal(report.total, '0.00');
+ const html=contractReportHtml(report);
+ assert.match(html,/<h1>Contratações canceladas<\/h1>/);
+ assert.doesNotMatch(html,/TOTAL GERAL|Nenhuma contratação encontrada/);
 });
 
 test('exportação usa múltiplos depósitos autorizados e descreve nomes',async t=>{

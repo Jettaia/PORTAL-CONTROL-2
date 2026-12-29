@@ -15,14 +15,24 @@ function reportDocument(title,style,body){
  return '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'; base-uri \'none\'"><title>'+escape(title)+'</title><style>'+style+'</style></head><body>'+reportHeader(title)+body+'</body></html>';
 }
 
-export function contractReportHtml(report){
- const title='Relatório de contratações';
- const groups=report.grupos.map(group=>`<tbody class="provider">${group.registros.map((record,index)=>{
-  const serviceDate=date(record.DataServico)+(record.Status==='CANCELADA'?' (cancelada)':'');
-  return `<tr><td>${escape(serviceDate)}</td><td>${escape(group.nome)}</td><td class="money">${escape(money(record.Valor))}</td><td class="money subtotal">${index===0?escape(money(group.subtotal)):''}</td></tr>`;
+function contractTable(providers,total){
+ const showTotals=total!==undefined;
+ const groups=providers.map(group=>`<tbody class="provider">${group.registros.map((record,index)=>{
+  const subtotal=showTotals?`<td class="money subtotal">${index===0?escape(money(group.subtotal)):''}</td>`:'';
+  return `<tr><td>${escape(date(record.DataServico))}</td><td>${escape(group.nome)}</td><td class="money">${escape(money(record.Valor))}</td>${subtotal}</tr>`;
  }).join('')}</tbody>`).join('');
- const note=report.temCanceladas?'<p class="meta">Contratações canceladas ficam fora dos totais.</p>':'';
  const empty='<tbody><tr><td class="empty" colspan="4">Nenhuma contratação encontrada para os filtros informados.</td></tr></tbody>';
+ const totalRow=showTotals?`<tbody><tr class="grand-total"><td colspan="3">TOTAL GERAL</td><td class="money">${escape(money(total))}</td></tr></tbody>`:'';
+ return `<table${showTotals?'':' class="cancelled-table"'}><colgroup><col><col><col>${showTotals?'<col>':''}</colgroup>
+ <thead><tr><th scope="col">DATA</th><th scope="col">NOME</th><th scope="col" class="money">VALOR</th>${showTotals?'<th scope="col" class="money">TOTAL</th>':''}</tr></thead>
+ ${groups||empty}${totalRow}</table>`;
+}
+
+export function contractReportHtml(report){
+ const cancelled=report.gruposCancelados??[];
+ const cancelledCount=cancelled.reduce((sum,group)=>sum+group.registros.length,0);
+ const onlyCancelled=cancelledCount>0&&!report.grupos.length;
+ const title=onlyCancelled?'Contratações canceladas':'Relatório de contratações';
  const style=`
  @page{size:A4 portrait;margin:14mm 14mm 17mm}
  *{box-sizing:border-box}
@@ -30,11 +40,14 @@ export function contractReportHtml(report){
  header{display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #ed8b36;padding-bottom:10px;margin-bottom:12px}
  header img{width:100px;height:48px;object-fit:contain}
  h1{font-size:17pt;margin:0 0 4px}
+ h2{font-size:15pt;margin:0 0 8px;break-after:avoid}
  header p,.meta{font-size:9pt}
  header p{margin:0}
  .meta{margin:5px 0;overflow-wrap:anywhere}
  table{width:100%;table-layout:fixed;border-collapse:collapse;margin-top:12px}
  col:nth-child(1){width:24%}col:nth-child(2){width:40%}col:nth-child(n+3){width:18%}
+ .cancelled-section{break-before:page}
+ .cancelled-table col:nth-child(2){width:54%}.cancelled-table col:nth-child(3){width:22%}
  th,td{padding:5px 7px;text-align:left;vertical-align:top;overflow-wrap:anywhere}
  th{background:#e6e6e6}
  td{border-bottom:1px solid #eef0f2}
@@ -45,9 +58,11 @@ export function contractReportHtml(report){
  .grand-total td{border-top:2px solid #64748b;border-bottom:none;padding-top:8px}
  .empty{text-align:center;padding:18px}
  `;
- const body=`<p class="meta">Gerado em: ${escape(report.geradoEm)}</p><p class="meta">Filtros: ${escape(report.filtrosTexto)}</p><p class="meta">Quantidade: ${report.quantidade}</p>${note}
- <table><colgroup><col><col><col><col></colgroup><thead><tr><th scope="col">DATA</th><th scope="col">NOME</th><th scope="col" class="money">VALOR</th><th scope="col" class="money">TOTAL</th></tr></thead>
- ${groups||empty}<tbody><tr class="grand-total"><td colspan="3">TOTAL GERAL</td><td class="money">${escape(money(report.total))}</td></tr></tbody></table>`;
+ const meta=`<p class="meta">Gerado em: ${escape(report.geradoEm)}</p><p class="meta">Filtros: ${escape(report.filtrosTexto)}</p>`;
+ const cancelledBody=cancelledCount?`<p class="meta">Quantidade: ${cancelledCount}</p>${contractTable(cancelled)}`:'';
+ const body=onlyCancelled?meta+cancelledBody:
+  `${meta}<p class="meta">Quantidade: ${report.quantidade-cancelledCount}</p>${contractTable(report.grupos,report.total)}
+  ${cancelledCount?`<section class="cancelled-section"><h2>Contratações canceladas</h2>${cancelledBody}</section>`:''}`;
  return reportDocument(title,style,body);
 }
 

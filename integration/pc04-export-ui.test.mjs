@@ -55,7 +55,7 @@ test('PC04 exportação: filtros aplicados, todas as páginas e sessão segura',
   const listCount=lists.length;
   await page.evaluate(()=>{const input=document.querySelector('[data-pc04-filter=inicio]');input.value='2026-11-10';input.dispatchEvent(new Event('input',{bubbles:true}));});
   await page.getByRole('button',{name:'Aplicar filtros',exact:true}).click();await page.getByText('A data final do filtro deve ser igual ou posterior à data inicial.',{exact:true}).waitFor();assert.equal(lists.length,listCount);assert.equal(await page.locator('[data-pc04-filter=inicio]').inputValue(),'2026-11-10');
-  await page.getByRole('button',{name:'Limpar filtros',exact:true}).click();await page.getByText('Página atualizada.',{exact:true}).waitFor();assert.equal(await page.locator('[data-pc04-filter=inicio]').inputValue(),'');assert.equal(await page.locator('[data-pc04-filter=fim]').inputValue(),'');assert.equal(await periodFilter.inputValue(),'90');assert.deepEqual(Object.fromEntries(lists.at(-1).searchParams),{periodoContagem:'90'});
+  await page.getByRole('button',{name:'Limpar filtros',exact:true}).click();await page.getByText('Página atualizada.',{exact:true}).waitFor();assert.equal(await page.locator('[data-pc04-filter=inicio]').inputValue(),'');assert.equal(await page.locator('[data-pc04-filter=fim]').inputValue(),'');assert.equal(await periodFilter.inputValue(),'90');assert.deepEqual(Object.fromEntries(lists.at(-1).searchParams),{painel:'1',periodoContagem:'90'});
   await page.evaluate(values=>{for(const [key,value]of Object.entries(values)){if(key==='depositoIds'){const c=document.querySelector('.pc04-depot-picker input[value="'+value+'"]');c.checked=true;c.dispatchEvent(new Event('change',{bubbles:true}));continue;}const input=document.querySelector('[data-pc04-filter="'+key+'"]');input.value=value;input.dispatchEvent(new Event('input',{bubbles:true}));}},expected);await page.getByRole('button',{name:'Aplicar filtros',exact:true}).click();await page.getByText('Página atualizada.',{exact:true}).waitFor();
   const periodRequest=page.waitForResponse(response=>new URL(response.url()).searchParams.get('periodoContagem')==='30');
   await periodFilter.selectOption('30');
@@ -78,6 +78,9 @@ test('PC04 exportação: filtros aplicados, todas as páginas e sessão segura',
   await page.evaluate(()=>{const el=document.querySelector('[data-pc04-filter=prestador]');el.value='Outro';el.dispatchEvent(new Event('input',{bubbles:true}));});
   await menu.locator('summary').click();await excel.click();await page.getByText('Aplique os filtros alterados antes de exportar.',{exact:true}).waitFor();assert.equal(exports.length,5);
   await page.getByRole('button',{name:'Aplicar filtros',exact:true}).click();await page.getByText('Página atualizada.',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Limpar filtros',exact:true}).click();await page.getByText('Página atualizada.',{exact:true}).waitFor();
+  await menu.locator('summary').click();await excel.click();await page.getByText('O servidor não retornou um arquivo Excel válido.',{exact:true}).waitFor();
+  assert.equal(exports.at(-1).url.search,'');
   fs.mkdirSync('artifacts/pc04-export',{recursive:true});await menu.locator('summary').click();await page.locator('#pc04Panel').screenshot({path:'artifacts/pc04-export/desktop.png'});
   await page.setViewportSize({width:390,height:844});await page.locator('#pc04Panel').screenshot({path:'artifacts/pc04-export/mobile.png'});
   assert.equal(await excel.isVisible(),true);const box=await menu.boundingBox();assert.ok(box.x>=0&&box.x+box.width<=390);

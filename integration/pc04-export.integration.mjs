@@ -35,16 +35,24 @@ test('PC04 export: Excel/PDF completos, filtros e escopos HTTP/SQL',{skip:proces
   const before=await snapshot(),audits=Number((await db.query('SELECT COUNT(*) N FROM Seguranca.Auditoria'))[0].N);
   const get=async(format,cookie,query='',status=200)=>{const r=await fetch(origin+'/api/pc04/contratacoes/exportar.'+format+(query?'?'+query:''),{headers:cookie?{Cookie:cookie}:{}}),buffer=Buffer.from(await r.arrayBuffer());assert.equal(r.status,status,buffer.toString('utf8').slice(0,300));if(status===200){assert.equal(r.headers.get('cache-control'),'no-store');assert.match(r.headers.get('content-disposition'),/attachment/);}return {buffer,headers:r.headers};};
   const unzip=buffer=>{const result={};let i=0;while(i+30<buffer.length&&buffer.readUInt32LE(i)===0x04034b50){const size=buffer.readUInt32LE(i+18),nameLength=buffer.readUInt16LE(i+26),extra=buffer.readUInt16LE(i+28),start=i+30+nameLength+extra;result[buffer.subarray(i+30,i+30+nameLength).toString()]=buffer.subarray(start,start+size).toString();i=start+size;}return result;};
-  const sheet=buffer=>unzip(buffer)['xl/worksheets/sheet1.xml'],count=buffer=>(sheet(buffer).match(/<c r="C\d+" s="3"><v>/g)||[]).length;
+  const sheet=(buffer,index=1)=>unzip(buffer)[`xl/worksheets/sheet${index}.xml`];
+  const countRows=xml=>(xml?.match(/<c r="C\d+" s="3"><v>/g)||[]).length;
+  const count=buffer=>countRows(sheet(buffer))+countRows(sheet(buffer,2));
   for(const format of ['xlsx','pdf'])await get(format,null,'',401);
   const adminFile=(await get('xlsx',admin,'depositoId=1')).buffer;
   assert.equal(count(adminFile),205);
   assert.match(sheet(adminFile),/<c r="D1"[^>]*><is><t[^>]*>TOTAL<\/t>/);
   assert.doesNotMatch(sheet(adminFile), /<f>|CPF|123\.456\.789-01/);
   assert.match(sheet(adminFile), /&lt;b&gt;Texto&lt;\/b&gt;/);
-  assert.equal((sheet(adminFile).match(/<c r="A\d+" s="10">/g)||[]).length,68);
+  assert.match(unzip(adminFile)['xl/workbook.xml'],/name="Contratações"[^>]+>.*name="Canceladas"/);
+  assert.equal(countRows(sheet(adminFile)),137);
+  assert.equal(countRows(sheet(adminFile,2)),68);
+  assert.doesNotMatch(sheet(adminFile,2),/TOTAL|<c r="D/);
   assert.equal((sheet(adminFile).match(/<c r="D\d+" s="9"><v>/g)||[]).length,3); // Dois prestadores e o total geral.
-  assert.match(sheet(adminFile),/<c r="D208" s="9"><v>1370\.00<\/v>/);
+  assert.match(sheet(adminFile),/<c r="D140" s="9"><v>1370\.00<\/v>/);
+  const cancelledFile=(await get('xlsx',admin,'depositoId=1&situacao=CANCELADA')).buffer;
+  assert.equal(count(cancelledFile),68);
+  assert.match(unzip(cancelledFile)['xl/workbook.xml'],/<sheets><sheet name="Canceladas"[^>]+\/><\/sheets>/);
   const readyFile=(await get('xlsx',admin,'depositoId=1&situacao=PRONTAS_PARA_LIBERAR')).buffer;
   assert.equal(count(readyFile),69);
   assert.match(sheet(readyFile), /TOTAL GERAL<\/t><\/is><\/c><c r="D\d+" s="9"><v>690\.00<\/v>/);
@@ -54,7 +62,7 @@ test('PC04 export: Excel/PDF completos, filtros e escopos HTTP/SQL',{skip:proces
   assert.equal(count((await get('xlsx',admin)).buffer),207);
   assert.equal(count((await get('xlsx',actors.gestorA.cookie)).buffer),205);
   assert.equal(count((await get('xlsx',actors.gestorB.cookie)).buffer),2);
-  const finance=(await get('xlsx',actors.financeiro.cookie)).buffer;assert.equal(count(finance),68);assert.doesNotMatch(sheet(finance), /<c r="A\d+" s="10">/);
+  const finance=(await get('xlsx',actors.financeiro.cookie)).buffer;assert.equal(count(finance),68);assert.equal(sheet(finance,2),undefined);
   const foreign=(await get('xlsx',actors.gestorB.cookie,'depositoId=1')).buffer;assert.equal(count(foreign),0);assert.ok(!sheet(foreign).includes('Depósito A'));
   const filters=new URLSearchParams({numero:'3',prestador:'José',depositoId:'1',centroCusto:'A',gestor:'Admin',dataServico:'2026-11-09',valor:'10,00',situacao:'LIBERADA'});assert.equal(count((await get('xlsx',admin,filters.toString())).buffer),1);
   assert.equal(count((await get('xlsx',admin,'numero=99999')).buffer),0);
@@ -68,17 +76,26 @@ test('PC04 export: Excel/PDF completos, filtros e escopos HTTP/SQL',{skip:proces
   try{
    const document=await task.promise;
    assert.ok(document.numPages>1);
-   let rows=0,totals=0;
+   let rows=0,cancelledRows=0,totals=0,cancelledSection=false;
    for(let i=1;i<=document.numPages;i++){
     const page=await document.getPage(i);
     const {items}=await page.getTextContent();
     const text=items.map(item=>item.str||'').join(' ').replace(/\s+/g,' ');
-    assert.match(text,/DATA NOME VALOR TOTAL/);
+    if(text.includes('Contratações canceladas'))cancelledSection=true;
     assert.match(text,/R\$ 10,00/);
-    rows+=(text.match(/R\$ 10,00/g)||[]).length;
+    const rowCount=(text.match(/R\$ 10,00/g)||[]).length;
+    if(cancelledSection){
+     assert.match(text,/DATA NOME VALOR/);
+     assert.doesNotMatch(text,/VALOR TOTAL|TOTAL GERAL/);
+     cancelledRows+=rowCount;
+    }else{
+     assert.match(text,/DATA NOME VALOR TOTAL/);
+     rows+=rowCount;
+    }
     totals+=(text.match(/TOTAL GERAL R\$ 1\.370,00/g)||[]).length;
    }
-   assert.equal(rows,205);
+   assert.equal(rows,137);
+   assert.equal(cancelledRows,68);
    assert.equal(totals,1);
   }finally{await task.destroy();}
   const smallPdf=await get('pdf',actors.gestorB.cookie,'depositoId=1');assert.equal(smallPdf.buffer.subarray(0,5).toString(),'%PDF-');

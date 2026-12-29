@@ -111,8 +111,8 @@ const paidContract=`c.Status='LIBERADA' AND c.ValorLiberado IS NOT NULL AND c.Li
 const operationSituation=(financeEnabled,user)=>`CASE WHEN c.PreLiberada=1 THEN '${preReleased}' WHEN ${readyForActor(user)} THEN '${readyForRelease}'
  ${financeEnabled?`WHEN ${paidContract} THEN 'PAGO'`:''} ELSE c.Status END`;
 const readyColumn=user=>`CAST(CASE WHEN ${readyForActor(user)} THEN 1 ELSE 0 END AS bit) ProntaParaLiberar`;
-function situationFilter(cfg,user,value){
- if(!value)return '';
+function situationFilter(cfg,user,value,fromPanel){
+ if(!value)return fromPanel?" AND c.Status<>'CANCELADA'":'';
  if(value===readyForRelease)return ` AND (${readyForActor(user)})`;
  if(value===preReleased)return ' AND c.PreLiberada=1';
  if(value==='PAGO')return ` AND (${paidContract})`;
@@ -201,11 +201,12 @@ function depositIds(value){
  return [...new Set(value.trim().split(',').map(v=>identifier(v)))];
 }
 function listFilters(cfg,filters){
- keys(filters,['antes','numero','prestador','deposito','depositoId','depositoIds','centroCusto','gestor','dataServico','inicio','fim','valor','situacao','periodoContagem']);
+ keys(filters,['antes','numero','prestador','deposito','depositoId','depositoIds','centroCusto','gestor','dataServico','inicio','fim','valor','situacao','periodoContagem','painel']);
  if(filters.depositoIds!==undefined&&filters.depositoId!==undefined)fail('FILTRO_INVALIDO');
  const predicates=[];
  for(const [key,raw] of Object.entries(filters)){
   if(typeof raw!=='string')fail('FILTRO_INVALIDO');
+  if(key==='painel'){if(raw!=='1')fail('FILTRO_INVALIDO');continue;}
   const value=raw.trim();if(!value||key==='antes')continue;
   if(key==='periodoContagem'){
    if(!['historico','15','30','90','6m'].includes(value))fail('FILTRO_INVALIDO');
@@ -239,7 +240,7 @@ function latestListNote(alias,actions,visible){
    AND e.Acao IN (${actions}) AND NULLIF(LTRIM(RTRIM(JSON_VALUE(e.DetalhesJson,'$.motivo'))),'') IS NOT NULL
   ORDER BY e.EventoId DESC) ${alias}`;
 }
-function contractListRow({ValorTotal,MotivoContratacao,ObservacaoId,ObservacaoTexto,PontoEntradaJustificativaId,PontoSaidaJustificativaId,PontoEntradaPendente,PontoSaidaPendente,
+function contractListRow({ValorTotal,TotalCanceladas,MotivoContratacao,ObservacaoId,ObservacaoTexto,PontoEntradaJustificativaId,PontoSaidaJustificativaId,PontoEntradaPendente,PontoSaidaPendente,
  MotivoEntrada,MotivoSaida,MotivoHorarioPendente,AcaoHorario,MotivoHorario,AcaoOperacional,MotivoOperacional,...row},operational){
  const observacoes=[];
  if(operational&&yes(row.NoEscopoOperacional)){
@@ -256,10 +257,13 @@ function contractListRow({ValorTotal,MotivoContratacao,ObservacaoId,ObservacaoTe
 }
 export async function list(cfg,actor,antes,filters={}){
  const filtered=listFilters(cfg,filters),situation=filters.situacao?.trim(),countPeriod=filters.periodoContagem?.trim();
+ const fromPanel=filters.painel==='1';
  const before=antes===undefined?'':` AND c.ContratacaoId<${identifier(antes)}`;
  return transaction(cfg,actor,null,false,async(db,user)=>{
-  const depotAccess=scope(actor,user),access=user.director&&situation===readyForRelease?'1=1':visibility(actor,user);
-  const matching=`FROM Operacao.Contratacao c${joins}${pointJoins} WHERE ${access}${filtered}${situationFilter(cfg,user,situation)}`;
+  const depotAccess=scope(actor,user),visible=visibility(actor,user);
+  const access=user.director&&situation===readyForRelease?'1=1':visible;
+  const matching=`FROM Operacao.Contratacao c${joins}${pointJoins} WHERE ${access}${filtered}${situationFilter(cfg,user,situation,fromPanel)}`;
+  const cancelledCount=fromPanel&&user.operational?`,(SELECT COUNT(*) FROM Operacao.Contratacao c${joins} WHERE ${visible}${filtered} AND c.Status='CANCELADA') TotalCanceladas`:'';
   const notesVisible='pagina.NoEscopoOperacional=1';
   const countColumn=countPeriod?`,CASE WHEN ${notesVisible} THEN historico.Total END TotalContratacoesPrestador,
    CASE WHEN ${notesVisible} THEN historico.ProblemasPonto END TotalContratacoesComProblemaPonto`:'';
@@ -283,31 +287,34 @@ export async function list(cfg,actor,antes,filters={}){
    ${latestListNote('horario',"'HORARIOS','HORARIO_APROV','HORARIO_NEGADO','PREVISTOS'",notesVisible)}
    ${latestListNote('operacional',"'CANCELAR','REVISAR','DEPOSITO'",notesVisible)}`:'';
   const rows=await db.query(`WITH ConsultaTotal AS (
-   SELECT CONVERT(varchar(40),COALESCE(SUM(c.Valor),0)) ValorTotal ${matching}
+   SELECT CONVERT(varchar(40),COALESCE(SUM(c.Valor),0)) ValorTotal${cancelledCount} ${matching}
   ), Pagina AS (
    SELECT TOP(201) ${columns},${operationSituation(cfg.fin01,user)} Situacao,${readyColumn(user)},CASE WHEN ${depotAccess} THEN 1 ELSE 0 END NoEscopoOperacional${user.operational?listPointColumns:''}
     ${matching}${before} ORDER BY c.ContratacaoId DESC
-  ) SELECT pagina.*,total.ValorTotal${notesColumns}${commentColumns}${countColumn} FROM ConsultaTotal total LEFT JOIN Pagina pagina ON 1=1
+  ) SELECT pagina.*,total.ValorTotal${cancelledCount?',total.TotalCanceladas':''}${notesColumns}${commentColumns}${countColumn} FROM ConsultaTotal total LEFT JOIN Pagina pagina ON 1=1
    ${notesJoins} ${commentJoin} ${countJoin} ORDER BY pagina.ContratacaoId DESC`);
   const valorTotal=rows[0]?.ValorTotal??'0.00';
   const registros=rows[0]?.ContratacaoId==null?[]:rows.slice(0,200).map(row=>contractListRow(row,user.operational));
-  return {pc04:true,podeOperar:user.operational,podeLiberar:user.canRelease,registros,valorTotal,proximaPagina:rows.length>200?String(registros.at(-1).ContratacaoId):null};
+  return {pc04:true,podeOperar:user.operational,podeLiberar:user.canRelease,registros,valorTotal,
+   ...(fromPanel?{totalCanceladas:rows[0]?.TotalCanceladas??0}:{}),proximaPagina:rows.length>200?String(registros.at(-1).ContratacaoId):null};
  });
 }
 // Export uses the very same filter/visibility predicates, with one consistent read across all pages.
 export async function exportData(cfg,actor,filters={},maxRows=100000){
- keys(filters,['numero','prestador','deposito','depositoId','depositoIds','centroCusto','gestor','dataServico','inicio','fim','valor','situacao']);
+ keys(filters,['numero','prestador','deposito','depositoId','depositoIds','centroCusto','gestor','dataServico','inicio','fim','valor','situacao','painel']);
  const filtered=listFilters(cfg,filters);if(!Number.isSafeInteger(maxRows)||maxRows<1||maxRows>100000)fail('LIMITE_INVALIDO');
+ const fromPanel=filters.painel==='1';
  return transaction(cfg,actor,null,false,async(db,user)=>{
   const registros=await db.query(`SELECT TOP(${maxRows+1}) c.PrestadorId,p.Nome Prestador,
    CONVERT(varchar(10),c.DataServico,23) DataServico,CONVERT(varchar(40),c.Valor) Valor,c.Status
-   FROM Operacao.Contratacao c${joins} WHERE ${visibility(actor,user)}${filtered}${situationFilter(cfg,user,filters.situacao?.trim())} ORDER BY c.ContratacaoId DESC`);
+   FROM Operacao.Contratacao c${joins} WHERE ${visibility(actor,user)}${filtered}${situationFilter(cfg,user,filters.situacao?.trim(),fromPanel)} ORDER BY c.ContratacaoId DESC`);
   if(registros.length>maxRows)fail('EXPORTACAO_MUITOS_REGISTROS',413);
   let depotName;if(filters.depositoId?.trim())depotName=(await db.query(`SELECT f.Nome FROM Cadastro.Deposito f WHERE f.DepositoId=${identifier(filters.depositoId.trim())} AND ${scope(actor,user,'f')}`))[0]?.Nome;
   if(filters.depositoIds?.trim())depotName=(await db.query(`SELECT f.DepositoId,f.Nome FROM Cadastro.Deposito f WHERE f.DepositoId IN(${depositIds(filters.depositoIds).join(',')}) AND ${scope(actor,user,'f')} ORDER BY f.Nome,f.DepositoId`)).map(r=>r.Nome).join(', ')||'Nenhum depósito autorizado';
   const used=Object.fromEntries(Object.entries(filters).map(([key,value])=>[key,value.trim()]).filter(([,value])=>value));
   const labels={numero:'Número',prestador:'Prestador',deposito:'Depósito',depositoId:'Depósito',depositoIds:'Depósitos',centroCusto:'Centro de custo',gestor:'Gestor responsável',dataServico:'Data do serviço',inicio:'Serviço desde',fim:'Serviço até',valor:'Valor (R$)',situacao:'Situação'};
-  const filtrosTexto=Object.entries(used).map(([key,value])=>{
+  const filtrosTexto=Object.entries(used).filter(([key])=>key!=='painel'||!used.situacao).map(([key,value])=>{
+   if(key==='painel')return 'Situação: Todas, exceto canceladas';
    let text=value;
    if(['depositoId','depositoIds'].includes(key))text=depotName||'ID '+value;
    else if(['dataServico','inicio','fim'].includes(key))text=value.split('-').reverse().join('/');
@@ -317,19 +324,19 @@ export async function exportData(cfg,actor,filters={},maxRows=100000){
    return labels[key]+': '+text;
   }).join('; ')||'Todos os registros autorizados, sem filtros adicionais';
   const byProvider=new Map();
-  let cents=0n,temCanceladas=false;
+  let cents=0n;
   for(const row of registros){
    const key=String(row.PrestadorId);
    let group=byProvider.get(key);
    if(!group){
-    group={nome:row.Prestador,registros:[],cents:0n};
+    group={nome:row.Prestador,registros:[],canceladas:[],cents:0n};
     byProvider.set(key,group);
    }
-   group.registros.push(row);
    if(row.Status==='CANCELADA'){
-    temCanceladas=true;
+    group.canceladas.push(row);
     continue;
    }
+   group.registros.push(row);
    const value=BigInt(String(row.Valor).replace('.',''));
    group.cents+=value;
    cents+=value;
@@ -339,14 +346,17 @@ export async function exportData(cfg,actor,filters={},maxRows=100000){
    return (value<0n?'-':'')+digits.slice(0,-2)+'.'+digits.slice(-2);
   };
   const providerOrder=new Intl.Collator('pt-BR');
-  const grupos=[...byProvider.values()].sort((a,b)=>providerOrder.compare(a.nome,b.nome)).map(group=>({
+  const providers=[...byProvider.values()].sort((a,b)=>providerOrder.compare(a.nome,b.nome));
+  const byDate=(a,b)=>a.DataServico.localeCompare(b.DataServico);
+  const grupos=providers.filter(group=>group.registros.length).map(group=>({
    nome:group.nome,
-   registros:group.registros.sort((a,b)=>a.DataServico.localeCompare(b.DataServico)),
+   registros:group.registros.sort(byDate),
    subtotal:decimal(group.cents),
   }));
+  const gruposCancelados=providers.filter(group=>group.canceladas.length).map(group=>({nome:group.nome,registros:group.canceladas.sort(byDate)}));
   const instant=cfg.exportNow?cfg.exportNow():new Date(),geradoEmUtc=instant.toISOString();
   const geradoEm=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(instant)+' (Brasília)';
-  return {grupos,filtros:used,filtrosTexto,geradoEmUtc,geradoEm,quantidade:registros.length,total:decimal(cents),temCanceladas};
+  return {grupos,gruposCancelados,filtros:used,filtrosTexto,geradoEmUtc,geradoEm,quantidade:registros.length,total:decimal(cents)};
  });
 }
 export async function detail(cfg,actor,id){identifier(id);return transaction(cfg,actor,null,false,async(db,user)=>{

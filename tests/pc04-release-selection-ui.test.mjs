@@ -41,13 +41,14 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
    const cancelled=situation==='CANCELADA';
    const ready=situation==='PRONTAS_PARA_LIBERAR';
    const isReady=row=>[1,2,9,10,11].includes(row.ContratacaoId)&&row.Status==='ABERTA';
-   const pageRows=nextPage?rows.slice(10):rows.slice(0,10);
-   const matching=cancelled?rows.filter(row=>row.Status==='CANCELADA'):ready?rows.filter(isReady):rows;
-   let records=pageRows;
-   if(cancelled)records=matching;
-   if(ready)records=pageRows.filter(isReady);
+   const cancelledRows=rows.filter(row=>row.Status==='CANCELADA');
+   const normal=rows.filter(row=>row.Status!=='CANCELADA');
+   const matching=cancelled?cancelledRows:ready?normal.filter(isReady):normal;
+   const pageRows=nextPage?normal.slice(9):normal.slice(0,9);
+   const records=cancelled?matching:ready?pageRows.filter(isReady):pageRows;
    const cents=matching.reduce((sum,row)=>sum+Number(row.Valor.replace('.','')),0);
-   body={podeOperar:operational,podeLiberar:operational&&!manager,registros:records,valorTotal:(cents/100).toFixed(2),proximaPagina:nextPage||cancelled?null:'1'};
+   assert.equal(url.searchParams.get('painel'),'1');
+   body={podeOperar:operational,podeLiberar:operational&&!manager,registros:records,totalCanceladas:cancelledRows.length,valorTotal:(cents/100).toFixed(2),proximaPagina:nextPage||cancelled?null:'1'};
   }
   if(url.pathname==='/api/pc04/contratacoes/1'&&req.method()==='GET')body={registro:rows[0],podeOperar:operational,podeLiberar:operational&&!manager};
   const match=/^\/api\/pc04\/contratacoes\/(\d+)\/conferir$/.exec(url.pathname);
@@ -69,7 +70,7 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  const release=page.getByRole('button',{name:/Liberar selecionadas para pagamento/});
  await selectAll.waitFor();
  const total=page.locator('.pc04-query-total');
- await total.getByText('R$ 1.201,50',{exact:true}).waitFor();
+ await total.getByText('R$ 1.201,40',{exact:true}).waitFor();
  assert.equal(await page.getByText('Consulte os serviços e acompanhe cada contratação.',{exact:true}).count(),0);
  assert.equal(await page.getByText('Serviços contratados, do agendamento à liberação.',{exact:true}).count(),0);
  const table=page.getByRole('region',{name:'Lista de contratações'});
@@ -88,8 +89,10 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  assert.equal(await schedule(2,'horario-manual').innerText(),'—');
  assert.equal(await schedule(5,'horario').innerText(),'—');
  assert.deepEqual(await schedule(5,'horario-manual').locator(':scope > *').allTextContents(),['03/12/2026','22:15 – 06:05']);
- assert.equal(await schedule(6,'horario').innerText(),'—');
- assert.equal(await schedule(6,'horario-manual').innerText(),'—');
+ const cancelledButton=page.getByRole('button',{name:/Canceladas/});
+ assert.equal(await table.locator('tr[data-contract="6"]').count(),0);
+ assert.equal(await cancelledButton.locator('b').innerText(),'1');
+ assert.equal(await cancelledButton.getAttribute('aria-pressed'),'false');
  assert.equal(await observations.innerText(),'Observação digitada.');
  await observations.getByRole('button',{name:'Editar justificativa da contratação 1'}).press('Enter');
  const observationInput=observations.getByRole('textbox',{name:'Justificativa da contratação 1'});
@@ -113,7 +116,7 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  assert.equal(await selectAll.isChecked(),true);
  assert.equal(await selectAll.evaluate(input=>input.indeterminate),false);
  for(const id of [1,2,9,10])assert.equal(await checkbox(id).isChecked(),true);
- for(const id of [3,4,5,6,7,8]){
+ for(const id of [3,4,5,7,8]){
   assert.equal(await checkbox(id).isDisabled(),true);
   assert.equal(await checkbox(id).isChecked(),false);
  }
@@ -124,20 +127,27 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  await selectAll.check();
  await page.getByRole('button',{name:'Próxima página'}).click();
  await checkbox(11).waitFor();
- await total.getByText('R$ 1.201,50',{exact:true}).waitFor();
+ await total.getByText('R$ 1.201,40',{exact:true}).waitFor();
  assert.equal(await selectAll.isChecked(),false);
  assert.equal(await release.isDisabled(),true);
  await selectAll.check();
  assert.equal(await checkbox(11).isChecked(),true);
  assert.match(await release.innerText(),/\(1\)$/);
  await page.getByRole('button',{name:'Primeira página'}).click();
- await page.getByRole('button',{name:/Canceladas/}).click();
+ await cancelledButton.click();
  await checkbox(1).waitFor({state:'detached'});
  await total.getByText('R$ 0,10',{exact:true}).waitFor();
+ assert.deepEqual(await table.locator('tr[data-contract]').evaluateAll(rows=>rows.map(row=>row.dataset.contract)),['6']);
+ assert.equal(await schedule(6,'horario').innerText(),'—');
+ assert.equal(await schedule(6,'horario-manual').innerText(),'—');
+ assert.equal(await checkbox(6).isDisabled(),true);
+ assert.equal(await cancelledButton.getAttribute('aria-pressed'),'true');
  assert.equal(await selectAll.isDisabled(),true);
  assert.equal(await selectAll.isChecked(),false);
- await page.getByRole('button',{name:/Canceladas/}).click();
+ await cancelledButton.click();
  await checkbox(1).check();
+ assert.equal(await table.locator('tr[data-contract="6"]').count(),0);
+ assert.equal(await cancelledButton.getAttribute('aria-pressed'),'false');
  await checkbox(2).check();
  const draftSearch=page.getByRole('searchbox',{name:'Buscar prestador ou número'});
  await draftSearch.fill('Prestador');

@@ -316,7 +316,7 @@
   const wrap=make('div');wrap.className='pc04-filters';const primary=make('div');primary.className='pc04-filter-primary';const advanced=make('details');advanced.className='pc04-filter-advanced';advanced.append(make('summary','Mais filtros'));const fields=make('div');fields.className='pc04-filter-fields';
   function inputFor(key,title,type){const label=make('label',title),input=make(type==='select'?'select':'input');input.dataset.pc04Filter=key;input.name=key;input.setAttribute('aria-label','Filtrar por '+title);
    if(type==='select'){
-    const choices=key==='periodoContagem'?countPeriods:[['','Todas as situações'],...availableStatuses()];
+    const choices=key==='periodoContagem'?countPeriods:[['','Todas, exceto canceladas'],...availableStatuses()];
     for(const [value,text]of choices)input.append(new Option(value===readyForRelease&&catalog?.supervisaoGlobal?'Prontas para liberar em todos os depósitos':text,value));
    }
    else{input.type=type;input.maxLength=key==='numero'?16:key==='valor'?19:150;if(type==='text')input.placeholder=key==='prestador'?'Buscar prestador':key==='numero'?'Número da contratação':key==='valor'?'Ex.: 100,00':'Parte do nome';if(key==='numero')input.inputMode='numeric';if(key==='valor')input.inputMode='decimal';if(type==='date'){input.min='2000-01-01';input.max='9998-12-31';}}
@@ -865,6 +865,7 @@
  async function list(revision){
   clearReleaseSelection();
   const query=new URLSearchParams(filters);
+  query.set('painel','1');
   query.set('periodoContagem',filters.periodoContagem??defaultCountPeriod);
   if(pageCursor)query.set('antes',pageCursor);const data=await api('/api/pc04/contratacoes?'+query);const exclusions=await api('/api/pc04/exclusoes-pendentes');if(revision!==epoch)return;exclusionRequests=exclusions.registros||[];canExclude=exclusions.podeExcluir===true;canRejectExclusion=exclusions.podeRecusar===true;let queue=null;if(catalog.podeAprovarHorarios===true)queue=await api('/api/pc04/horarios-pendentes');if(revision!==epoch)return;content.replaceChildren();if(canExclude&&exclusionRequests.length)content.append(exclusionQueue());if(queue?.registros?.length)content.append(approvalQueue(queue.registros));if(!catalog.podeOperar)content.append(make('p','Consulta financeira: somente contratações liberadas.'));
   const canRelease=catalog.podeLiberar===true&&data.podeLiberar===true;
@@ -875,7 +876,16 @@
    toolbar.append(total);
   }
   toolbar.append(actions);content.append(toolbar);
-  const rows=data.registros||[],counts=make('div');counts.className='pc04-page-counts';for(const [key,,label]of availableStatuses()){const count=button('',()=>{filterDraft.situacao=filters.situacao===key?'':key;applyFilters();});count.setAttribute('aria-pressed',String(filters.situacao===key));const dot=make('span');dot.className='pc04-dot '+key.toLowerCase();count.append(dot,make('b',rows.filter(r=>situation(r)===key||key===readyForRelease&&Number(r.ProntaParaLiberar)===1).length),document.createTextNode(label));counts.append(count);}const note=make('span',rows.length+' contratações nesta página');note.className='pc04-count-note';counts.append(note);content.append(counts);
+  const rows=data.registros||[],counts=make('div');counts.className='pc04-page-counts';
+  for(const [key,,label]of availableStatuses()){
+   const count=button('',()=>{filterDraft.situacao=filters.situacao===key?'':key;applyFilters();});
+   count.setAttribute('aria-pressed',String(filters.situacao===key));
+   const dot=make('span');dot.className='pc04-dot '+key.toLowerCase();
+   const total=key==='CANCELADA'?(data.totalCanceladas??0):rows.filter(r=>situation(r)===key||key===readyForRelease&&Number(r.ProntaParaLiberar)===1).length;
+   if(key==='CANCELADA')count.title='Total de canceladas na consulta';
+   count.append(dot,make('b',total),document.createTextNode(label));counts.append(count);
+  }
+  const note=make('span',rows.length+' contratações nesta página');note.className='pc04-count-note';counts.append(note);content.append(counts);
   const surface=make('div');surface.className='pc04-list-surface';surface.append(filtersBar(),table(rows,canRelease));const pages=make('div');pages.className='pc04-pagination';pages.append(make('span',rows.length+' contratações nesta página'));if(pageCursor)pages.append(button('Primeira página',()=>paginate(null)));if(data.proximaPagina)pages.append(button('Próxima página',()=>paginate(String(data.proximaPagina))));const refresh=button('Atualizar consulta',()=>load());refresh.className='pc04-refresh';pages.append(refresh);surface.append(pages);content.append(surface);
   updateReleaseSelection();
  }
