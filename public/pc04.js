@@ -868,6 +868,14 @@
   });
   showObservation();
   editor.append(edit,form);
+  for(const {tipo,motivo} of row.Observacoes||[]){
+   const manual=tipo==='HORARIOS'||tipo==='HORARIO_APROV';
+   if(!motivo?.trim()||(!manual&&tipo!=='HORARIO_SOL'))continue;
+   const reason=make('p');reason.className='pc04-observation-reason';
+   const label=make('strong',manual?'Ponto manual':'Ponto manual pendente');
+   reason.append(label,motivo);
+   editor.append(reason);
+  }
   return editor;
  }
  function table(rows,canRelease){

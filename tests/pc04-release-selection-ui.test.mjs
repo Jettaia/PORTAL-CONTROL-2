@@ -93,17 +93,24 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  assert.equal(await table.locator('tr[data-contract="6"]').count(),0);
  assert.equal(await cancelledButton.locator('b').innerText(),'1');
  assert.equal(await cancelledButton.getAttribute('aria-pressed'),'false');
- assert.equal(await observations.innerText(),'Observação digitada.');
+ const manualReason=observations.locator('.pc04-observation-reason');
+ assert.equal(await manualReason.innerText(),'Ponto manual\nA saída foi conferida pela supervisão.');
+ assert.equal(await observations.getByText('Observação digitada.',{exact:true}).count(),1);
+ assert.equal(await observations.getByText('A equipe aguardou liberação na portaria.',{exact:true}).count(),0);
  await observations.getByRole('button',{name:'Editar justificativa da contratação 1'}).press('Enter');
  const observationInput=observations.getByRole('textbox',{name:'Justificativa da contratação 1'});
  assert.equal(await observationInput.inputValue(),'Observação digitada.');
  await observationInput.fill('Rascunho');
  await observations.getByRole('button',{name:'Cancelar',exact:true}).click();
- assert.equal(await observations.innerText(),'Observação digitada.');
+ assert.equal(await observations.getByText('Observação digitada.',{exact:true}).count(),1);
+ assert.equal(await manualReason.isVisible(),true);
  await observations.click({position:{x:3,y:3}});
  await observationInput.waitFor();
  await observations.getByRole('button',{name:'Cancelar',exact:true}).click();
- for(const id of [4,5])assert.equal(await schedule(id,'observacoes').innerText(),'Adicionar');
+ assert.equal(await schedule(4,'observacoes').locator('.pc04-observation-reason strong').innerText(),'Ponto manual pendente');
+ assert.match(await schedule(4,'observacoes').locator('.pc04-observation-reason').innerText(),/O tablet estava indisponível/);
+ assert.equal(await schedule(5,'observacoes').locator('.pc04-observation-reason').innerText(),'Ponto manual\nHorários confirmados.');
+ for(const id of [4,5])assert.equal(await schedule(id,'observacoes').getByText('Adicionar',{exact:true}).count(),1);
  await table.locator('tr[data-contract="3"] [data-column=horario]').getByText('22:15 – —',{exact:true}).waitFor();
  assert.equal(await release.isDisabled(),true);
  const firstName=firstContract.getByText('Prestador 1',{exact:true});
@@ -221,6 +228,7 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  assert.equal(await selectAll.count(),0);
  assert.equal(await ready.count(),0);
  assert.equal(await checkbox(2).count(),0);
+ assert.equal(await page.locator('.pc04-observation-reason').count(),0);
 
  operational=true;manager=true;rows[0].Status='ABERTA';rows[0].PrazoMinimoCumprido=1;rows[0].Situacao='PRONTAS_PARA_LIBERAR';
  await page.goto(url.replace('/#','/?consulta=gestor#'));

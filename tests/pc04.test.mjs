@@ -31,6 +31,11 @@ test('PC-04 HTTP e serviço: ciclo individual, publicação e revisão preservam
   suffix:'?situacao=LIBERADA,PRONTAS_PARA_LIBERAR',queue:[[],[{...manager,Gestor:0,Diretor:1}],[]],
   inspect:sql=>assert.match(sql.at(-1),/WHERE \(\(EXISTS\(SELECT 1 FROM Seguranca.UsuarioDeposito [\s\S]+?\) AND \(\(c.Status='LIBERADA'\)\)\) OR \(c.Status='ABERTA'/)
  }));
+ await t.test('consulta conserva o motivo do ponto manual quando um evento de horário mais novo tem outro motivo',()=>run({
+  queue:[[],[manager],[{...original,NoEscopoOperacional:1,AcaoHorario:'HORARIO_NEGADO',MotivoHorario:'Solicitação posterior',AcaoManual:'HORARIO_APROV',MotivoManual:'Saída comprovada'}]],
+  check:result=>assert.deepEqual(result.registros[0].Observacoes,[{tipo:'HORARIO_NEGADO',motivo:'Solicitação posterior'},{tipo:'HORARIO_APROV',motivo:'Saída comprovada'}]),
+  inspect:sql=>assert.match(sql.at(-1),/horario\.Acao NOT IN \('HORARIOS','HORARIO_APROV'\)[\s\S]*e\.Acao IN \('HORARIOS','HORARIO_APROV'\)/)
+ }));
  for(const query of ['situacao=ABERTA,,CANCELADA','situacao=ABERTA,FORJADA','situacao=ABERTA,PAGO','situacao=ABERTA&situacao=CANCELADA']){
   await t.test('lista de situações inválida: '+query,()=>run({suffix:'?'+query,status:400,queue:[]}));
  }

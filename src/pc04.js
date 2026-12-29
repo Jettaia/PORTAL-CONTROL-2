@@ -263,8 +263,9 @@ function latestListNote(alias,actions,visible){
    AND e.Acao IN (${actions}) AND NULLIF(LTRIM(RTRIM(JSON_VALUE(e.DetalhesJson,'$.motivo'))),'') IS NOT NULL
   ORDER BY e.EventoId DESC) ${alias}`;
 }
+const manualHoursActions="'HORARIOS','HORARIO_APROV'";
 function contractListRow({ValorTotal,TotalCanceladas,MotivoContratacao,ObservacaoId,ObservacaoTexto,PontoEntradaJustificativaId,PontoSaidaJustificativaId,PontoEntradaPendente,PontoSaidaPendente,
- MotivoEntrada,MotivoSaida,MotivoHorarioPendente,AcaoHorario,MotivoHorario,AcaoOperacional,MotivoOperacional,...row},operational){
+ MotivoEntrada,MotivoSaida,MotivoHorarioPendente,AcaoHorario,MotivoHorario,AcaoManual,MotivoManual,AcaoOperacional,MotivoOperacional,...row},operational){
  const observacoes=[];
  if(operational&&yes(row.NoEscopoOperacional)){
   if(yes(PontoEntradaPendente))observacoes.push({tipo:'ENTRADA_PENDENTE'});
@@ -272,7 +273,9 @@ function contractListRow({ValorTotal,TotalCanceladas,MotivoContratacao,Observaca
   if(row.HorarioPendenteId)observacoes.push({tipo:'HORARIO_SOL',motivo:MotivoHorarioPendente});
   if(MotivoEntrada)observacoes.push({tipo:'ENTRADA_JUSTIFICADA',motivo:MotivoEntrada,justificativaId:PontoEntradaJustificativaId});
   if(MotivoSaida)observacoes.push({tipo:'SAIDA_JUSTIFICADA',motivo:MotivoSaida,justificativaId:PontoSaidaJustificativaId});
-  if(MotivoHorario&&!row.HorarioPendenteId)observacoes.push({tipo:AcaoHorario,motivo:MotivoHorario});
+  const horarioManual=AcaoHorario==='HORARIOS'||AcaoHorario==='HORARIO_APROV';
+  if(MotivoHorario&&(!row.HorarioPendenteId||horarioManual))observacoes.push({tipo:AcaoHorario,motivo:MotivoHorario});
+  if(MotivoManual)observacoes.push({tipo:AcaoManual,motivo:MotivoManual});
   if(MotivoOperacional)observacoes.push({tipo:AcaoOperacional,motivo:MotivoOperacional});
  }
  const justificativa=operational&&yes(row.NoEscopoOperacional)?contractObservation({ObservacaoId,ObservacaoTexto}):null;
@@ -302,11 +305,13 @@ export async function list(cfg,actor,antes,filters={}){
   const notesColumns=user.operational?`,${contextJoin?'contexto.Observacao':'NULL'} MotivoContratacao,
    observacao.ObservacaoId,observacao.ObservacaoTexto,
    pendente.Motivo MotivoHorarioPendente,horario.Acao AcaoHorario,horario.Motivo MotivoHorario,
+   manual.Acao AcaoManual,manual.Motivo MotivoManual,
    operacional.Acao AcaoOperacional,operacional.Motivo MotivoOperacional`:'';
   const notesJoins=user.operational?`${contextJoin}
    OUTER APPLY(${observationQuery('pagina.ContratacaoId',notesVisible)}) observacao
    LEFT JOIN Operacao.ContratacaoHorarioSolicitacao pendente ON pendente.SolicitacaoId=pagina.HorarioPendenteId AND ${notesVisible}
-   ${latestListNote('horario',"'HORARIOS','HORARIO_APROV','HORARIO_NEGADO','PREVISTOS'",notesVisible)}
+   ${latestListNote('horario',`${manualHoursActions},'HORARIO_NEGADO','PREVISTOS'`,notesVisible)}
+   ${latestListNote('manual',manualHoursActions,`${notesVisible} AND horario.Acao NOT IN (${manualHoursActions})`)}
    ${latestListNote('operacional',"'CANCELAR','REVISAR','DEPOSITO'",notesVisible)}`:'';
   const openTime=user.pontoAposLiberacao?',c.VersaoLiberacaoSemPonto':'';
   const rows=await db.query(`WITH ConsultaTotal AS (
