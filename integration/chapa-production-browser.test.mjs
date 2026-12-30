@@ -56,6 +56,44 @@ for(const basePath of ['/chapa','/prestadores'])test(`produção: frontend real 
   assert.ok(responses.slice(beforeProtected).some(([p,s])=>p===basePath+'/api/mfa/status'&&s===401));
   assert.equal(responses.slice(beforeProtected).filter(([p])=>p===basePath+'/api/pc01/usuarios').length,0);
 
+  if(basePath==='/prestadores'){
+   // The first form submission already counted. Use invalid payloads to exercise the HTTP limit without SQL.
+   const statuses=await page.evaluate(async prefix=>{
+    const statuses=[];
+    for(let i=0;i<11;i++){
+     const response=await fetch(prefix+'/api/auth/login',{method:'POST',headers:{'content-type':'application/json','x-jetta-request':'web'},body:'{}'});
+     statuses.push(response.status);
+    }
+    return statuses;
+   },basePath);
+   assert.deepEqual(statuses,Array(11).fill(400));
+
+   const verifyLoginWait=async(policy,maximumSeconds)=>{
+    await page.locator('#senha').fill('x'.repeat(1025));
+    const responsePromise=page.waitForResponse(r=>new URL(r.url()).pathname===basePath+'/api/auth/login');
+    await page.locator('#loginForm button[type="submit"]').click();
+    const response=await responsePromise;
+    assert.equal(response.status(),429);
+    assert.equal(response.headers()['ratelimit-policy'],policy);
+    const wait=Number(response.headers()['retry-after']);
+    assert.ok(wait>0&&wait<=maximumSeconds);
+    await page.waitForFunction(()=>document.getElementById('loginMsg').textContent.startsWith('Muitas solicitações.'));
+    const message=await page.locator('#loginMsg').textContent();
+    const duration=/^Muitas solicitações\. Tente novamente em (?:(\d+) minutos?(?: e )?)?(?:(\d+) segundos?)?\.$/.exec(message);
+    assert.ok(duration,message);
+    assert.equal(Number(duration[1]||0)*60+Number(duration[2]||0),wait);
+   };
+   await verifyLoginWait('12;w=900',900);
+
+   const apiStatus=await page.evaluate(async prefix=>{
+    for(let i=0;i<90;i++){
+     const response=await fetch(prefix+'/api/health',{cache:'no-store'});
+     if(response.status!==200)return response.status;
+    }
+   },basePath);
+   assert.equal(apiStatus,429);
+   await verifyLoginWait('90;w=60',60);
+  }
 
  }finally{if(browser)await browser.close();await new Promise(r=>server.close(r));fs.rmSync(temp,{recursive:true,force:true});}
 });
