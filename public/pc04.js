@@ -170,7 +170,7 @@
   stack.append(statusBadge('ABERTA','Aberto'),statusBadge(status,'Pré-liberado'));
   return stack;
  }
- const historyActions={DEPOSITO:'Depósito / centro de custo alterado',PREVISTOS:'Horários previstos atualizados',CRIAR:'Contratação criada',TOKEN_GERAR:'Token gerado',TOKEN_USAR:'Registro no tablet',PONTO_JUSTIFICAR:'Divergência de ponto justificada',OBSERVACAO:'Justificativa da contratação atualizada',HORARIOS:'Horários manuais registrados',HORARIO_SOL:'Horários enviados para aprovação',HORARIO_APROV:'Horários aprovados pela supervisão',HORARIO_NEGADO:'Horários negados pela supervisão',REVISAR:'Valor revisado',PRE_LIBERAR:'Contratação pré-liberada',PRE_RETIRAR:'Pré-liberação retirada',CONFERIR:'Liberada para pagamento',CANCELAR:'Contratação cancelada'};
+ const historyActions={DEPOSITO:'Depósito / centro de custo alterado',PREVISTOS:'Horários previstos atualizados',CRIAR:'Contratação criada',TOKEN_GERAR:'Token gerado',TOKEN_USAR:'Registro de ponto',PONTO_JUSTIFICAR:'Divergência de ponto justificada',OBSERVACAO:'Justificativa da contratação atualizada',HORARIOS:'Horários manuais registrados',HORARIO_SOL:'Horários enviados para aprovação',HORARIO_APROV:'Horários aprovados pela supervisão',HORARIO_NEGADO:'Horários negados pela supervisão',REVISAR:'Valor revisado',PRE_LIBERAR:'Contratação pré-liberada',PRE_RETIRAR:'Pré-liberação retirada',CONFERIR:'Liberada para pagamento',CANCELAR:'Contratação cancelada'};
  Object.assign(errors,{BATIDA_SEM_DIVERGENCIA:'Esta batida está dentro da tolerância. Atualize a contratação.',PRE_LIBERACAO_SEM_ALTERACAO:'A pré-liberação já foi atualizada.',OBSERVACAO_ALTERADA:'Outra pessoa atualizou a justificativa. Atualize a consulta antes de editar.'});
  const historyFormatter=new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
  const serviceDay=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'});
@@ -824,8 +824,13 @@
   return [make('span',displayDate(date)),make('small',interval)];
  }
  function listRecordedSchedule(row,origin){
-  const start=row.EntradaOrigem===origin?row.EntradaReal:null;
-  const end=row.SaidaOrigem===origin?row.SaidaReal:null;
+  function recordedTime(value,source,punch){
+   if(origin==='TOKEN')return source==='TOKEN'?value:punch;
+   // Older manual saves also marked the unchanged punch as manual.
+   return source==='MANUAL'&&value!==punch?value:null;
+  }
+  const start=recordedTime(row.EntradaReal,row.EntradaOrigem,row.EntradaApontada);
+  const end=recordedTime(row.SaidaReal,row.SaidaOrigem,row.SaidaApontada);
   return listSchedule((start||end)?.slice(0,10),start,end);
  }
  function observationCell(row){
@@ -998,7 +1003,7 @@
     if(released||pending)disableSection(block.section);detail.append(block.section);if(points)detail.append(points);
    }
 
-   if(pc05&&data.pc05===true){const block=make('section');block.className='pc04-card';block.append(make('h3','Código de entrada e saída'),make('p','O prestador usa os quatro primeiros dígitos do CPF no tablet para registrar a entrada e, depois, a saída. O código é sempre o mesmo e não precisa ser gerado.'));const code=make('input');code.type='text';code.readOnly=true;code.value=data.codigoRegistro||'';code.setAttribute('aria-label','Código para entrada e saída');code.className='pc05-fixed-code';block.append(code);if(!data.codigoRegistro)block.append(make('p','Confira o CPF no cadastro do prestador.'));const rows=make('div');rows.className='pc04-token-rows';for(const [title,value,note]of [['Entrada',r.EntradaReal,'Aguardando registro de entrada'],['Saída',r.SaidaReal,r.EntradaReal?'Aguardando registro de saída':'Disponível após o registro de entrada']]){const line=make('div'),description=make('div');description.append(make('h4',title),make('p',value?'Registrada às '+String(value).slice(11,16):note));line.append(description);rows.append(line);}block.append(rows);if(pending)block.append(make('p','O registro no tablet aguarda a decisão da supervisão sobre os horários.'));detail.append(block);}
+   if(pc05&&data.pc05===true){const block=make('section');block.className='pc04-card';block.append(make('h3','Código de entrada e saída'),make('p','O prestador usa os quatro primeiros dígitos do CPF no tablet para registrar a entrada ou a saída. O código é sempre o mesmo e não precisa ser gerado.'));const code=make('input');code.type='text';code.readOnly=true;code.value=data.codigoRegistro||'';code.setAttribute('aria-label','Código para entrada e saída');code.className='pc05-fixed-code';block.append(code);if(!data.codigoRegistro)block.append(make('p','Confira o CPF no cadastro do prestador.'));const rows=make('div');rows.className='pc04-token-rows';for(const [title,value,note]of [['Entrada',r.EntradaReal,'Aguardando registro de entrada'],['Saída',r.SaidaReal,'Aguardando registro de saída']]){const line=make('div'),description=make('div');description.append(make('h4',title),make('p',value?'Registrada às '+String(value).slice(11,16):note));line.append(description);rows.append(line);}block.append(rows);if(pending)block.append(make('p','O registro no tablet aguarda a decisão da supervisão sobre os horários.'));detail.append(block);}
    {
     const time=form('Horários reais manuais'),f=time.form;
     const entry=field(f,'entradaReal','Entrada real','datetime-local');

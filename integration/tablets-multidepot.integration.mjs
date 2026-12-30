@@ -82,11 +82,12 @@ test('tablet multidepósito: persistência, escopo completo e consumo em todos o
   await expect(base,admin,{nome:'Ambíguo',depositoId:aId,depositos:[aId,bId]},400);
   assert.equal(await count(),before);
   const activated=await request(activate,null,{pareamento:multi.pareamento});assert.equal(activated.status,200);const cookie=activated.cookie;
-  const today=(await db.query("SELECT CONVERT(varchar(10),CAST(SYSUTCDATETIME() AT TIME ZONE 'UTC' AT TIME ZONE 'E. South America Standard Time' AS date),23) D"))[0].D;
+  const [planned]=await db.query(`SELECT CONVERT(varchar(16),h.Local,126) Inicio,CONVERT(varchar(16),DATEADD(hour,4,h.Local),126) Fim
+   FROM (SELECT CONVERT(datetime2(0),SYSUTCDATETIME() AT TIME ZONE 'UTC' AT TIME ZONE 'E. South America Standard Time') Local) h`);
   const service=(await expect('/api/b24a/servicos',admin,{nome:'Diária compartilhada',descricao:''},201)).resultado;
   const issueFor=async(depot,actor,cpf)=>{
    const provider=(await expect('/api/b24a/chapas',admin,{nome:'Prestador '+cpf,cpf,telefone:'',cnpj:'',depositos:[depot]},201)).resultado;
-   const contract=(await expect('/api/pc04/contratacoes',actor.cookie,{depositoId:depot,prestadorId:Number(provider.PrestadorId),tipoServicoId:Number(service.TipoServicoId),gestorId:actor.id,inicioPrevisto:today+'T00:00',fimPrevisto:today+'T23:59',valor:'100.00'},201)).resultado;
+   const contract=(await expect('/api/pc04/contratacoes',actor.cookie,{depositoId:depot,prestadorId:Number(provider.PrestadorId),tipoServicoId:Number(service.TipoServicoId),gestorId:actor.id,inicioPrevisto:planned.Inicio,fimPrevisto:planned.Fim,valor:'100.00'},201)).resultado;
    return {contract,code:{codigo:cpf.slice(0,4)}};
   };
   const ca=await issueFor(aId,actors.gestorA,'11122233344'),cb=await issueFor(bId,actors.gestorB,'22233344455');
@@ -204,7 +205,7 @@ test('tablet multidepósito: persistência, escopo completo e consumo em todos o
     const client=await openClock(mobile,first);
     await client.locator('#code').fill(secondContract.code.codigo);
     await client.locator('#submit').click();
-    await client.getByText('Token aceito',{exact:true}).waitFor();
+    await client.getByText('Entrada registrada',{exact:true}).waitFor();
 
     const manager=await browser.newContext({viewport:{width:390,height:844}});
     await manager.grantPermissions(['clipboard-read','clipboard-write'],{origin});
@@ -248,7 +249,7 @@ test('tablet multidepósito: persistência, escopo completo e consumo em todos o
     const newPage=await openClock(tablet,link);
     await newPage.locator('#code').fill(nextContract.code.codigo);
     await newPage.locator('#submit').click();
-    await newPage.getByText('Token aceito',{exact:true}).waitFor();
+    await newPage.getByText('Entrada registrada',{exact:true}).waitFor();
     assert.ok((await db.query('SELECT EntradaReal FROM Operacao.Contratacao WHERE ContratacaoId='+nextContract.contract.ContratacaoId))[0].EntradaReal);
     assert.equal(await managerDialog.evaluate(dialog=>dialog.scrollWidth>dialog.clientWidth),false);
 

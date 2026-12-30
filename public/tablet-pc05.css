@@ -8,6 +8,8 @@ button:hover:not(:disabled){background:var(--jc-navy-hover,#0b2e51)}
 input{background:#fff;border-color:var(--jc-border,#c5d2df)}
 #submit{background:var(--jc-navy,#113d68)}
 #submit:hover:not(:disabled){background:var(--jc-navy-hover,#0b2e51)}
+.point-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.point-choices:has(button[hidden]){grid-template-columns:1fr}
 .keypad button:hover:not(:disabled),button.secondary:hover:not(:disabled){background:#dce7f2;color:#113d68}
 @media(max-width:600px){main{border:0;border-radius:0}header{border-radius:0}}
 

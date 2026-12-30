@@ -1,5 +1,5 @@
 {
-  "version": "1.38.0-contract-release-with-open-time",
+  "version": "1.39.0-pc05-point-window",
   "purpose": "PILOTO_LOCAL_FINANCEIRO_CONTRATACOES",
   "files": [
     {
@@ -316,6 +316,11 @@
       "file": "59-contract-release-with-open-time.sql",
       "source": "pilot-local/contract-release-with-open-time.sql",
       "sha256": "7c439ec0d047d30af7c76e298eabc715190e366be617d1e0403eb156aa602f4e"
+    },
+    {
+      "file": "60-pc05-point-window.sql",
+      "source": "pilot-local/pc05-point-window.sql",
+      "sha256": "378fb3e580e9fa3cee995f009bac153382376e2f1469911568c81e8ee606133f"
     }
   ]
 }

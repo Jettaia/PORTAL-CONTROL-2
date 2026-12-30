@@ -23,8 +23,10 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
   Observacoes:[{tipo:'ENTRADA_JUSTIFICADA',motivo:'A equipe aguardou liberação na portaria.'},{tipo:'HORARIOS',motivo:'A saída foi conferida pela supervisão.'}],
   Justificativa:{id:'900',texto:'Observação digitada.'}});
  rows[1].TotalContratacoesComProblemaPonto=0;
- rows[3].Observacoes=[{tipo:'HORARIO_SOL',motivo:'O tablet estava indisponível no encerramento do turno e os horários foram encaminhados para conferência.'}];
+ Object.assign(rows[3],{EntradaOrigem:'MANUAL',SaidaOrigem:'MANUAL',SaidaApontada:rows[3].SaidaReal,
+  Observacoes:[{tipo:'HORARIO_SOL',motivo:'O tablet estava indisponível no encerramento do turno e os horários foram encaminhados para conferência.'}]});
  rows[4].Observacoes=[{tipo:'HORARIO_APROV',motivo:'Horários confirmados.'}];
+ rows[4].EntradaApontada='2026-12-03T23:10';
  let operational=true,manager=false,holdWrite;
  await page.route('**/api/**',async route=>{
   const req=route.request(),url=new URL(req.url());
@@ -87,7 +89,9 @@ test('PC04 libera somente as contratações conferidas na prévia e mostra confl
  assert.deepEqual(await schedule(1,'horario-manual').locator(':scope > :not(.pc04-cell-label)').allTextContents(),['04/12/2026','— – 06:05']);
  assert.deepEqual(await schedule(2,'horario').locator(':scope > :not(.pc04-cell-label)').allTextContents(),['03/12/2026','22:15 – 06:05']);
  assert.equal(await schedule(2,'horario-manual').innerText(),'—');
- assert.equal(await schedule(5,'horario').innerText(),'—');
+ assert.deepEqual(await schedule(4,'horario').locator(':scope > :not(.pc04-cell-label)').allTextContents(),['04/12/2026','— – 06:05']);
+ assert.deepEqual(await schedule(4,'horario-manual').locator(':scope > :not(.pc04-cell-label)').allTextContents(),['03/12/2026','22:15 – —']);
+ assert.deepEqual(await schedule(5,'horario').locator(':scope > :not(.pc04-cell-label)').allTextContents(),['03/12/2026','23:10 – —']);
  assert.deepEqual(await schedule(5,'horario-manual').locator(':scope > :not(.pc04-cell-label)').allTextContents(),['03/12/2026','22:15 – 06:05']);
  const cancelledButton=page.getByRole('button',{name:/Canceladas/});
  assert.equal(await table.locator('tr[data-contract="6"]').count(),0);

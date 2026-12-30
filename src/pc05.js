@@ -189,14 +189,23 @@ export function consume(cfg,raw,body){
  return consumePoint(cfg,raw,body,false);
 }
 
+const pointWindowSeconds=3600;
+const pointConfirmationSeconds=120;
+const pointTypes={ENTRADA:'Entrada',SAIDA:'Saida'};
+const localMillis=value=>Date.parse(utc(value));
+const nearPoint=(now,planned)=>Math.abs(localMillis(now)-localMillis(planned))<=pointWindowSeconds*1000;
+const acceptedPoint=tipo=>({ok:true,mensagem:'Token aceito',...(tipo?{tipo}:{})});
+
 async function consumePoint(cfg,raw,body,byDepotLink){
- keys(body,['codigo','requisicaoId']);
- if(body.requisicaoId!==undefined&&(typeof body.requisicaoId!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(body.requisicaoId)))fail('CAMPOS_INVALIDOS');
+ keys(body,['codigo','requisicaoId','tipo']);
+ const {requisicaoId,tipo:confirmedType}=body;
+ if(requisicaoId!==undefined&&(typeof requisicaoId!=='string'||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requisicaoId)))fail('CAMPOS_INVALIDOS');
+ if(confirmedType!==undefined&&(!requisicaoId||typeof confirmedType!=='string'||!Object.hasOwn(pointTypes,confirmedType)))fail('CAMPOS_INVALIDOS');
  return tabletTx(cfg,async(db,now)=>{
   const t=byDepotLink?await authorizedDepotLink(db,raw,true):await authorizedTablet(db,raw,now);
   const entity=byDepotLink?linkEntity:'TabletPC05',pointId=id(byDepotLink?t.DepositoId:t.TabletId);
   const pointScope=byDepotLink?`c.DepositoId=${pointId}`:linkedContract(pointId);
-  const accepted={ok:true,mensagem:'Token aceito'},failures=Number(t.Falhas);
+  const failures=Number(t.Falhas);
   if(byDepotLink&&failures>=10)fail('TENTATIVAS_EXCEDIDAS',429);
   const deny=async()=>{
    if(byDepotLink){
@@ -208,34 +217,76 @@ async function consumePoint(cfg,raw,body,byDepotLink){
   };
   if(typeof body.codigo!=='string'||!/^\d{4}$/.test(body.codigo))return deny();
   const codigoHash=hash(cfg,body.codigo);
-  const auditPoint=()=>audit(db,t.EmissorId,pointId,'APONTAR',{codigoHash,requisicaoId:body.requisicaoId},entity);
+  const auditPoint=tipo=>requisicaoId&&audit(db,t.EmissorId,pointId,'APONTAR',{codigoHash,requisicaoId,tipo},entity);
   // Replays are scoped to the point and cannot become an exit.
-  if(body.requisicaoId){
-   const previous=(await db.query(`SELECT TOP(1) JSON_VALUE(a.DetalhesJson,'$.codigoHash') CodigoHash FROM Seguranca.Auditoria a WITH(HOLDLOCK) WHERE a.Entidade=N'${entity}' AND a.EntidadeId=${pointId} AND a.Acao=N'PC05_APONTAR' AND JSON_VALUE(a.DetalhesJson,'$.requisicaoId')=${s(body.requisicaoId,36)}`))[0];
-   if(previous)return previous.CodigoHash===codigoHash?accepted:deny();
+  let pending;
+  if(requisicaoId){
+   const previous=(await db.query(`SELECT TOP(1) a.Acao,a.DetalhesJson FROM Seguranca.Auditoria a WITH(HOLDLOCK)
+    WHERE a.Entidade=N'${entity}' AND a.EntidadeId=${pointId} AND a.Acao IN(N'PC05_APONTAR',N'PC05_CONFIRMAR_TIPO')
+    AND JSON_VALUE(a.DetalhesJson,'$.requisicaoId')=${s(requisicaoId,36)} ORDER BY a.AuditoriaId DESC`))[0];
+   if(previous){
+    const details=JSON.parse(previous.DetalhesJson);
+    if(details.codigoHash!==codigoHash)return deny();
+    if(previous.Acao==='PC05_APONTAR')return acceptedPoint(details.tipo);
+    if(localMillis(now.AgoraUtc)-localMillis(details.instanteUtc)>=pointConfirmationSeconds*1000)fail('CONFIRMACAO_PONTO_EXPIRADA',409);
+    pending=details;
+   }
   }
-  const local=`CONVERT(datetime2(0),${s(now.AgoraLocal,30)},126)`,day=`CONVERT(date,${local})`;
+  if(confirmedType&&!pending)fail('CONFIRMACAO_PONTO_EXPIRADA',409);
+  // Use the instant the code was first submitted, including across a shift boundary.
+  const horarioLocal=pending?.horarioLocal||now.AgoraLocal,instanteUtc=pending?.instanteUtc||now.AgoraUtc;
+  const local=`CONVERT(datetime2(0),${s(horarioLocal,30)},126)`,day=`CONVERT(date,${local})`;
   const cpf="REPLACE(REPLACE(REPLACE(p.CPF,'.',''),'-',''),' ','')";
   const openTime=cfg.fin01===true&&cfg.pontoAposLiberacao===true;
   const openRelease=openTime?" OR (c.Status='LIBERADA' AND c.VersaoLiberacaoSemPonto IS NOT NULL)":'';
-  const matches=await db.query(`SELECT TOP(2) c.ContratacaoId,c.Status,c.PagoEmUtc,c.LiberacaoBloqueada,
-   CONVERT(varchar(19),c.EntradaReal,126) EntradaReal${openTime?',c.VersaoLiberacaoSemPonto':''}
+  const matches=await db.query(`SELECT TOP(2) c.ContratacaoId,c.Versao,c.Status,c.PagoEmUtc,c.LiberacaoBloqueada,c.EntradaOrigem,c.SaidaOrigem,
+   CONVERT(varchar(19),c.InicioPrevisto,126) InicioPrevisto,CONVERT(varchar(19),c.FimPrevisto,126) FimPrevisto,
+   CONVERT(varchar(19),c.EntradaReal,126) EntradaReal,CONVERT(varchar(19),c.SaidaReal,126) SaidaReal${openTime?',c.VersaoLiberacaoSemPonto':''}
    FROM Operacao.Contratacao c WITH(UPDLOCK,HOLDLOCK) JOIN Cadastro.Prestador p ON p.PrestadorId=c.PrestadorId
    WHERE LEFT(${cpf},4)=${s(body.codigo,4)} AND LEN(${cpf})=11
-   AND ((c.Status='ABERTA' AND c.PagoEmUtc IS NULL AND c.LiberacaoBloqueada=0)${openRelease}) AND c.SaidaReal IS NULL
-   AND c.DataServico BETWEEN DATEADD(day,-1,${day}) AND ${day}
-   AND ((c.EntradaReal IS NULL AND (c.DataServico=${day} OR c.FimPrevisto>=${local})) OR c.EntradaReal<=${local})
+   AND ((c.Status='ABERTA' AND c.PagoEmUtc IS NULL AND c.LiberacaoBloqueada=0)${openRelease})
+   AND (c.EntradaReal IS NULL OR c.SaidaReal IS NULL)
+   AND c.DataServico BETWEEN DATEADD(day,-2,${day}) AND DATEADD(day,1,${day})
+   AND (c.DataServico=${day} OR CONVERT(date,c.FimPrevisto)=${day}
+    OR (DATEDIFF_BIG(second,c.InicioPrevisto,${local})>=-${pointWindowSeconds} AND DATEDIFF_BIG(second,c.FimPrevisto,${local})<=${pointWindowSeconds})
+    OR (c.DataServico=DATEADD(day,-1,${day}) AND c.EntradaReal<=${local}))
+   ${pending?`AND c.ContratacaoId=${id(pending.contratacaoId)} AND c.Versao=${id(pending.versao)}`:''}
    AND ${pointScope} AND ${issuerDepotScope(id(t.EmissorId))}
    AND NOT EXISTS(SELECT 1 FROM Operacao.ContratacaoHorarioSolicitacao hs WITH(HOLDLOCK) WHERE hs.ContratacaoId=c.ContratacaoId AND hs.Status='PENDENTE')
    ORDER BY c.ContratacaoId`);
   // A shared prefix never chooses a person arbitrarily or creates another code.
+  if(pending&&matches.length!==1)fail('CONFIRMACAO_PONTO_EXPIRADA',409);
   if(matches.length!==1)return deny();const r=matches[0];open(r);
-  const entry=!r.EntradaReal,field=entry?'Entrada':'Saida',tipo=entry?'ENTRADA':'SAIDA';
-  // A rapid second submission (including from another tablet) confirms the entry.
-  if(!entry&&Date.parse(utc(now.AgoraLocal))-Date.parse(utc(r.EntradaReal))<10000){if(body.requisicaoId)await auditPoint();return accepted;}
+  const options=[];
+  if(!r.EntradaReal&&(!r.SaidaReal||horarioLocal<r.SaidaReal))options.push('ENTRADA');
+  if(!r.SaidaReal&&(!r.EntradaReal||horarioLocal>r.EntradaReal))options.push('SAIDA');
+  const nearEntry=nearPoint(horarioLocal,r.InicioPrevisto),nearExit=nearPoint(horarioLocal,r.FimPrevisto);
+  const suggested=nearEntry===nearExit?null:nearEntry?'ENTRADA':'SAIDA';
+  let tipo=confirmedType;
+  if(tipo&&!options.includes(tipo))fail('TIPO_PONTO_INDISPONIVEL',409);
+  if(!tipo&&!pending){
+   // A rapid retry at either terminal acknowledges the recent punch.
+   for(const [kind,field] of Object.entries(pointTypes)){
+    const elapsed=localMillis(horarioLocal)-localMillis(r[field+'Real']);
+    if(r[field+'Origem']==='TOKEN'&&elapsed>=0&&elapsed<10000){
+     await auditPoint(kind);
+     return acceptedPoint(kind);
+    }
+   }
+   if(options.includes(suggested))tipo=suggested;
+  }
+  if(!tipo){
+   if(!options.length)fail('TIPO_PONTO_INDISPONIVEL',409);
+   const request=requisicaoId||crypto.randomUUID();
+   if(!pending)await audit(db,t.EmissorId,pointId,'CONFIRMAR_TIPO',{
+    codigoHash,requisicaoId:request,contratacaoId:String(r.ContratacaoId),versao:r.Versao,horarioLocal,instanteUtc
+   },entity);
+   return {confirmarTipo:true,requisicaoId:request,opcoes:options};
+  }
+  const field=pointTypes[tipo];
   await db.query(`UPDATE Operacao.Contratacao SET ${field}Real=${local},${field}Origem='TOKEN',Versao=Versao+1 WHERE ContratacaoId=${id(r.ContratacaoId)}`);
-  await event(db,t.EmissorId,r.ContratacaoId,'TOKEN_USAR',{tipo,identificacao:'CPF_FIXO',codigoHash,requisicaoId:body.requisicaoId||null,...(byDepotLink?{depositoId:pointId}:{tabletId:pointId}),habilitadoPor:String(t.EmissorId),instanteUtc:utc(now.AgoraUtc),horarioLocal:now.AgoraLocal});
-  if(body.requisicaoId)await auditPoint();
-  return accepted;
+  await event(db,t.EmissorId,r.ContratacaoId,'TOKEN_USAR',{tipo,identificacao:'CPF_FIXO',codigoHash,requisicaoId:requisicaoId||null,...(byDepotLink?{depositoId:pointId}:{tabletId:pointId}),habilitadoPor:String(t.EmissorId),instanteUtc:utc(instanteUtc),horarioLocal});
+  await auditPoint(tipo);
+  return acceptedPoint(tipo);
  });
 }

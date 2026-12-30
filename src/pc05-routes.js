@@ -6,7 +6,13 @@ export function mountTokens(app,cfg,{session,sameOrigin}){
  if(!cfg.pc05)return;
  if(!cfg.pc01||!cfg.pc02||!cfg.pc03||!cfg.pc04)throw Error('PC-05 exige PC-01 a PC-04 provisionados');
  const error=(res,e)=>res.status(e.status||503).json({erro:e.status?e.message:'TOKENS_INDISPONIVEIS'});
- const run=fn=>async(req,res)=>{try{const out=await fn(req);if(out?.erro)return res.status(out.status||409).json({erro:out.erro});res.json(out);}catch(e){error(res,e);}};
+ const run=fn=>async(req,res)=>{try{
+  const out=await fn(req);
+  // Stale clock pages must never treat an unconfirmed punch as successful.
+  if(out?.confirmarTipo)return res.status(409).json(out);
+  if(out?.erro)return res.status(out.status||409).json({erro:out.erro});
+  res.json(out);
+ }catch(e){error(res,e);}};
  app.get('/api/pc05/status',session,(req,res)=>res.json({pc05:true}));
  app.get('/api/pc05/tablets',session,run(req=>service.tablets(cfg,req.user.id)));
  app.post('/api/pc05/tablets',sameOrigin,session,run(req=>service.pair(cfg,req.user.id,req.rawSession,req.body)));

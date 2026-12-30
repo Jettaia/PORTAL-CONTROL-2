@@ -27,8 +27,8 @@ function period(start,end,serviceDate){
 }
 function periodDates(start,end,serviceDate,allowNextDayStart=false){
  const next=new Date(serviceDate+'T00:00:00Z');next.setUTCDate(next.getUTCDate()+1);
- const nextDay=next.toISOString().slice(0,10),startDay=start.slice(0,10);
- if((startDay!==serviceDate&&!(allowNextDayStart&&startDay===nextDay))||(end!==null&&end.slice(0,10)>nextDay))fail('PERIODO_INVALIDO');
+ const nextDay=next.toISOString().slice(0,10),startDay=start?.slice(0,10);
+ if((startDay&&startDay!==serviceDate&&!(allowNextDayStart&&startDay===nextDay))||(end!==null&&end.slice(0,10)>nextDay))fail('PERIODO_INVALIDO');
 }
 function actualTimes(start,end){
  if(end===null)timestamp(start);
@@ -36,13 +36,15 @@ function actualTimes(start,end){
 }
 function actualPeriod(start,end,contract){
  if(end===null&&contract.SaidaReal)fail('SAIDA_REAL_JA_REGISTRADA',409);
- // A recorded entry stays valid for correcting the exit after planned hours are edited.
- periodDates(start,end,contract.DataServico,start<=contract.FimPrevisto||start===contract.EntradaReal);
+ // The unchanged punch may be outside the manual date range when its window crossed midnight.
+ periodDates(start===contract.EntradaReal?null:start,end===contract.SaidaReal?null:end,contract.DataServico,start<=contract.FimPrevisto);
 }
-function manualHoursSet(start,end,keep){
+function manualHoursSet(start,end,previous,onlyMissing){
  const fields=[];
- if(!keep?.EntradaReal)fields.push(`EntradaReal='${start}:00',EntradaOrigem='MANUAL'`);
- if(end!==null&&!keep?.SaidaReal)fields.push(`SaidaReal='${end}:00',SaidaOrigem='MANUAL'`);
+ // The form carries existing punches at minute precision when the other field is edited.
+ const preserve=(time,origin,submitted)=>time&&(onlyMissing||origin==='TOKEN'&&time===submitted);
+ if(!preserve(previous.EntradaReal,previous.EntradaOrigem,start))fields.push(`EntradaReal='${start}:00',EntradaOrigem='MANUAL'`);
+ if(end!==null&&!preserve(previous.SaidaReal,previous.SaidaOrigem,end))fields.push(`SaidaReal='${end}:00',SaidaOrigem='MANUAL'`);
  return fields.join(',');
 }
 function reason(value,error='MOTIVO_OBRIGATORIO'){if(typeof value!=='string'||!value.trim()||value.trim().length>800)fail(error);return value.trim();}
@@ -257,6 +259,13 @@ function providerCountPeriod(period){
 }
 const listPointColumns=Object.values(pointTypes).map(({label})=>`,ponto${label}.JustificativaId Ponto${label}JustificativaId,ponto${label}.Motivo Motivo${label},
  CASE WHEN ponto${label}.Previsto IS NOT NULL AND ponto${label}.JustificativaId IS NULL THEN 1 ELSE 0 END Ponto${label}Pendente`).join('');
+const savedPunchColumns=Object.values(pointTypes).map(({label})=>`,CONVERT(varchar(16),batida${label}.Horario,126) ${label}Apontada`).join('');
+const savedPunchJoins=Object.entries(pointTypes).map(([type,{label,origin}])=>`
+ OUTER APPLY(SELECT TOP(1) ponto.Horario FROM Operacao.ContratacaoEvento e
+  CROSS APPLY(VALUES(TRY_CONVERT(datetime2(0),JSON_VALUE(e.DetalhesJson,'$.horarioLocal'),126))) ponto(Horario)
+  WHERE pagina.NoEscopoOperacional=1 AND pagina.${origin}='MANUAL' AND e.ContratacaoId=pagina.ContratacaoId
+   AND e.Acao='TOKEN_USAR' AND JSON_VALUE(e.DetalhesJson,'$.tipo')='${type}' AND ponto.Horario IS NOT NULL
+  ORDER BY e.Versao DESC) batida${label}`).join('');
 function latestListNote(alias,actions,visible){
  return `OUTER APPLY(SELECT TOP(1) e.Acao,CONVERT(nvarchar(800),JSON_VALUE(e.DetalhesJson,'$.motivo')) Motivo
   FROM Operacao.ContratacaoEvento e WHERE e.ContratacaoId=pagina.ContratacaoId AND ${visible}
@@ -314,13 +323,16 @@ export async function list(cfg,actor,antes,filters={}){
    ${latestListNote('manual',manualHoursActions,`${notesVisible} AND horario.Acao NOT IN (${manualHoursActions})`)}
    ${latestListNote('operacional',"'CANCELAR','REVISAR','DEPOSITO'",notesVisible)}`:'';
   const openTime=user.pontoAposLiberacao?',c.VersaoLiberacaoSemPonto':'';
+  // The audit history stays intact when a manual adjustment replaces an effective punch.
+  const savedPunches=user.operational?savedPunchColumns:'';
+  const punchHistory=user.operational?savedPunchJoins:'';
   const rows=await db.query(`WITH ConsultaTotal AS (
    SELECT CONVERT(varchar(40),COALESCE(SUM(c.Valor),0)) ValorTotal${cancelledCount} ${matching}
   ), Pagina AS (
    SELECT TOP(201) ${columns}${openTime},${operationSituation(cfg.fin01,user)} Situacao,${readyColumn(user)},CASE WHEN ${depotAccess} THEN 1 ELSE 0 END NoEscopoOperacional${user.operational?listPointColumns:''}
     ${matching}${before} ORDER BY c.ContratacaoId DESC
-  ) SELECT pagina.*,total.ValorTotal${cancelledCount?',total.TotalCanceladas':''}${notesColumns}${commentColumns}${countColumn} FROM ConsultaTotal total LEFT JOIN Pagina pagina ON 1=1
-   ${notesJoins} ${commentJoin} ${countJoin} ORDER BY pagina.ContratacaoId DESC`);
+  ) SELECT pagina.*,total.ValorTotal${cancelledCount?',total.TotalCanceladas':''}${notesColumns}${commentColumns}${countColumn}${savedPunches} FROM ConsultaTotal total LEFT JOIN Pagina pagina ON 1=1
+   ${notesJoins} ${commentJoin} ${countJoin} ${punchHistory} ORDER BY pagina.ContratacaoId DESC`);
   const valorTotal=rows[0]?.ValorTotal??'0.00';
   const registros=rows[0]?.ContratacaoId==null?[]:rows.slice(0,200).map(row=>contractListRow(row,user.operational));
   return {pc04:true,podeOperar:user.operational,podeLiberar:user.canRelease,registros,valorTotal,
@@ -567,7 +579,8 @@ export async function change(cfg,actor,token,id,action,body){
     await event(db,actor,id,'HORARIO_SOL',{solicitacaoId:String(request.SolicitacaoId),entradaReal:body.entradaReal,saidaReal,motivo:why});
     return {...await record(db,actor,user,id,true),HorarioSolicitado:true};
    }
-   set=completarPonto?manualHoursSet(body.entradaReal,saidaReal,previous):`${manualHoursSet(body.entradaReal,saidaReal)},${unrelease}`;
+   const hours=manualHoursSet(body.entradaReal,saidaReal,previous,completarPonto);
+   set=completarPonto?hours:[hours,unrelease].filter(Boolean).join(',');
   }else if(action==='conferir'){
    assertReleaseReady(previous,user);
    let solicitacaoId;
@@ -706,7 +719,7 @@ export async function decideHours(cfg,actor,token,id,requestId,body){
    if(completarPonto)preservePunchedTime(previous,request.EntradaReal,request.SaidaReal);
   }
   await db.query(`UPDATE Operacao.ContratacaoHorarioSolicitacao SET Status='${body.aprovar?'APROVADA':'NEGADA'}',DecididoPor=${identifier(actor)},DecididoEmUtc=SYSUTCDATETIME() WHERE SolicitacaoId=${identifier(requestId)} AND ContratacaoId=${identifier(id)} AND Status='PENDENTE'`);
-  const hours=body.aprovar?manualHoursSet(request.EntradaReal,request.SaidaReal,completarPonto?previous:null):'';
+  const hours=body.aprovar?manualHoursSet(request.EntradaReal,request.SaidaReal,previous,completarPonto):'';
   await db.query(`UPDATE Operacao.Contratacao SET ${hours?hours+',':''}Versao=Versao+1 WHERE ContratacaoId=${identifier(id)} AND Versao=${body.versao}`);
   if(cfg.pc05&&body.aprovar)await invalidateTokens(db,id);
   await event(db,actor,id,body.aprovar?'HORARIO_APROV':'HORARIO_NEGADO',{solicitacaoId:String(requestId),solicitanteId:String(request.SolicitanteId),entradaReal:request.EntradaReal,saidaReal:request.SaidaReal,motivo:request.Motivo});

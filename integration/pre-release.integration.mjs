@@ -314,8 +314,15 @@ test('Pré-liberação no Portal: Gestor e Coordenador publicam previsão e Fina
       assert.equal((await action(coordinator, contract, 'revisar', { valor: '100.00', motivo: 'Tentativa de ajuste' }, 409)).erro, 'CONTRATACAO_LIBERADA_BLOQUEADA');
       const {link} = await call(coordinator.context, '/api/pc05/links-apontamento/1/gerar', {});
       const linkKey = new URLSearchParams(link.split('#')[1]).get('chave');
-      const punch = await fetch(origin + '/api/pc05/apontamento', {method:'POST', headers:{Origin:origin,'x-jetta-request':'web',Authorization:'Bearer '+linkKey,'Content-Type':'application/json'}, body:JSON.stringify({codigo:'1234',requisicaoId:randomUUID()})});
-      assert.equal(punch.status, 200, await punch.text());
+      const registerPoint=async body=>{
+        const response=await fetch(origin+'/api/pc05/apontamento',{method:'POST',headers:{Origin:origin,'x-jetta-request':'web',Authorization:'Bearer '+linkKey,'Content-Type':'application/json'},body:JSON.stringify({codigo:'1234',...body})});
+        const result=await response.json();
+        assert.equal(response.status,result.confirmarTipo?409:200,JSON.stringify(result));
+        return result;
+      };
+      const punch=await registerPoint({requisicaoId:randomUUID()});
+      const recorded=punch.confirmarTipo?await registerPoint({requisicaoId:punch.requisicaoId,tipo:'SAIDA'}):punch;
+      assert.equal(recorded.tipo,'SAIDA');
       const final = (await call(coordinator.context, contractUrl)).registro;
       assert.equal(final.Situacao, 'PAGO');
       assert.equal(final.EntradaOrigem, 'MANUAL');
